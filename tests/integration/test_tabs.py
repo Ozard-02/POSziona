@@ -149,3 +149,20 @@ def test_settling_does_not_touch_stock_or_totals(clean_db, client):
         stock = conn.execute("SELECT stock_count FROM products WHERE id = 1").fetchone()
     assert after['total'] == before['total'] == total
     assert stock['stock_count'] == before['stock_count']
+
+
+def test_summary_includes_payment_split_for_the_z_report(clean_db, client):
+    """The Z report needs the cash/card/wallet split, not just the total."""
+    db = clean_db
+    _login(client, db, '0000')
+    pid = _product(client, db, price=2.0)
+    _login(client, db, '1234')
+    client.post(f'/api/cart/add?db={db}', json={'product_id': pid, 'quantity': 1})
+    assert client.post(f'/api/orders/checkout?db={db}',
+                       json={'payment_method': 'cash'}).status_code == 201
+
+    _login(client, db, '0000')
+    summary = client.get(f'/api/orders/report/summary?db={db}').get_json()
+    payments = {row['method']: row for row in summary['payments']}
+    assert payments['cash']['count'] == 1
+    assert payments['cash']['total'] == 2.0

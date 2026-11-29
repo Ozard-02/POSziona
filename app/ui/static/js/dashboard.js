@@ -21,9 +21,14 @@ document.addEventListener('DOMContentLoaded', function() {
     const reportSummary = document.getElementById('report-summary');
     const reportTables = document.getElementById('report-tables');
     const cashCloseBtn = document.getElementById('cash-close-btn');
+    const zReportBtn = document.getElementById('z-report-btn');
+    const printTitle = document.getElementById('print-summary-title');
     const tillBody = document.querySelector('#till-table tbody');
     const noTill = document.getElementById('no-till-counts');
     const tillWrap = tillBody ? tillBody.closest('.table-wrap') : null;
+    const recentBody = document.querySelector('#recent-orders-table tbody');
+    const noRecent = document.getElementById('no-recent-orders');
+    const recentWrap = document.getElementById('recent-orders-wrap');
 
     // Set default date to today — the LOCAL calendar day, like the
     // server's ?date= filter (toISOString() is UTC: right after midnight
@@ -34,6 +39,7 @@ document.addEventListener('DOMContentLoaded', function() {
     reportDate.value = todayStr;
 
     let currentReportData = null;
+    let lastCashCount = null;
 
     // --- Load settings ---
     async function loadSettings() {
@@ -197,6 +203,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     method: 'POST',
                     body: JSON.stringify({ counted: raw })
                 });
+                lastCashCount = row;
                 const diff = Number(row.difference) || 0;
                 showSuccess(t('difference') + ': ' +
                     (diff > 0 ? '+' : '') + formatCurrency(diff));
@@ -211,6 +218,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (printBtn) {
         printBtn.addEventListener('click', function() {
             if (currentReportData) {
+                if (printTitle) printTitle.textContent = t('print_summary');
                 printReceiptContent.textContent = buildReportReceipt(currentReportData);
                 printModal.classList.remove('hidden');
             }
@@ -223,17 +231,32 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
+    function browserPrintText(content) {
+        const printWindow = window.open('', '_blank');
+        printWindow.document.write(
+            '<pre>' + content.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</pre>'
+        );
+        printWindow.document.title = 'Posziona - Report';
+        printWindow.focus();
+        printWindow.print();
+        printWindow.close();
+    }
+
     if (printNowBtn) {
         printNowBtn.addEventListener('click', function() {
             const content = printReceiptContent.textContent;
-            const printWindow = window.open('', '_blank');
-            printWindow.document.write(
-                '<pre>' + content.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</pre>'
-            );
-            printWindow.document.title = 'Posziona - Summary Report';
-            printWindow.focus();
-            printWindow.print();
-            printWindow.close();
+            const path = (AppState.settings && AppState.settings.printer_path) || '';
+            if (!path) {
+                browserPrintText(content);
+                return;
+            }
+            fetchJSON(`${API_BASE}/printer/print?db=${db}`, {
+                method: 'POST',
+                body: JSON.stringify({text: content})
+            }).catch(function(e) {
+                showError(t('printer_failed') + ': ' + (e.message || e));
+                browserPrintText(content);
+            });
         });
     }
 
@@ -339,9 +362,132 @@ document.addEventListener('DOMContentLoaded', function() {
         return lines.join('\n');
     }
 
+
+    // === Recent orders (void with a reason) ===
+    function formatOrderTime(ts) {
+        const d = new Date(String(ts).replace(' ', 'T') + 'Z');
+        return isNaN(d.getTime()) ? ts : d.toLocaleString();
+    }
+
+    async function voidOrder(order) {
+        const reason = await promptDialog(t('void_order'), t('void_reason'), '',
+            {help: t('void_reason_help')});
+        if (reason === null) return;
+        try {
+            await fetchJSON(`${API_BASE}/orders/${order.id}?db=${db}`, {
+                method: 'DELETE',
+                body: JSON.stringify({reason: reason})
+            });
+            showSuccess(t('void_done'));
+            loadRecentOrders();
+            generateReport();
+        } catch (e) {
+            showError(apiErrorMessage(e, t('void_failed')));
+        }
+    }
+
+    async function loadRecentOrders() {
+        if (!recentBody) return;
+        try {
+            const rows = await fetchJSON(`${API_BASE}/orders/recent?db=${db}&limit=20`);
+            recentBody.innerHTML = '';
+            if (noRecent) noRecent.classList.toggle('hidden', rows.length > 0);
+            if (recentWrap) recentWrap.classList.toggle('hidden', rows.length === 0);
+            rows.forEach(function(order) {
+                const tr = document.createElement('tr');
+                const when = document.createElement('td');
+                when.textContent = formatOrderTime(order.timestamp);
+                const op = document.createElement('td');
+                op.textContent = order.operator_name || '—';
+                const method = document.createElement('td');
+                method.textContent = t(order.payment_method) || order.payment_method;
+                const guest = document.createElement('td');
+                guest.textContent = order.guest_name || '—';
+                const total = document.createElement('td');
+                total.className = 'num';
+                total.textContent = formatCurrency(order.total);
+                const action = document.createElement('td');
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'btn-ghost-danger btn-sm';
+                btn.textContent = t('void');
+                btn.addEventListener('click', function() { voidOrder(order); });
+                action.appendChild(btn);
+                [when, op, method, guest, total, action].forEach(function(td) {
+                    tr.appendChild(td);
+                });
+                recentBody.appendChild(tr);
+            });
+        } catch (e) {
+            // 403 for an operator: the table stays hidden rather than
+            // showing a scary error on a screen they may legitimately open.
+            if (e.status !== 403) showError(e.message || t('activity_failed'));
+        }
+    }
+
+
+    // === Z report (end of day: sales + payment split + cash close) ===
+    function buildZReport(data, cash) {
+        const sep = '=================================';
+        const lines = [sep, '        POSZIONA - ' + t('z_report'), sep];
+        const period = data.type === 'day'
+            ? t('report_date_label') + ': ' + data.date
+            : t('period_label') + ': ' + t('whole_party');
+        lines.push(period, '');
+        lines.push('--- ' + t('summary') + ' ---');
+        lines.push(t('revenue') + ' ' + formatCurrency(data.summary.total_revenue || 0));
+        lines.push(t('orders') + '  ' + (data.summary.total_orders || 0));
+        lines.push(t('discounts') + ' ' + formatCurrency(data.summary.total_discounts || 0));
+        lines.push('');
+        lines.push('--- ' + t('payment') + ' ---');
+        (data.summary.payments || []).forEach(function(p) {
+            lines.push('  ' + t(p.method) + '  ' + formatCurrency(p.total) + '  (' + p.count + ')');
+        });
+        if (!(data.summary.payments || []).length) lines.push('  (' + t('no_sales_data') + ')');
+        lines.push('');
+        lines.push('--- ' + t('items_sold') + ' ---');
+        if (data.items.length > 0) {
+            data.items.forEach(function(item) {
+                lines.push('  ' + item.product_name + ' x' + item.total_quantity +
+                           ' = ' + formatCurrency(item.total_amount));
+            });
+        } else {
+            lines.push('  (' + t('no_sales_data') + ')');
+        }
+        if (cash) {
+            lines.push('');
+            lines.push('--- ' + t('cash_close') + ' ---');
+            lines.push(t('expected_cash') + ' ' + formatCurrency(cash.expected_cash || 0));
+            lines.push(t('counted_cash') + ' ' + formatCurrency(cash.counted_cash || 0));
+            lines.push(t('difference') + ' ' + formatCurrency(cash.difference || 0));
+        }
+        lines.push('', sep);
+        return lines.join('\n');
+    }
+
+    async function showZReport() {
+        try {
+            if (!currentReportData) await generateReport();
+            if (!currentReportData) return;
+            let cash = lastCashCount;
+            if (!cash) {
+                const rows = await fetchJSON(`${API_BASE}/orders/cash-counts?db=${db}&limit=1`);
+                cash = (rows || [])[0] || null;
+            }
+            if (printTitle) printTitle.textContent = t('z_report');
+            printReceiptContent.textContent = buildZReport(currentReportData, cash);
+            printModal.classList.remove('hidden');
+        } catch (e) {
+            showError(e.message || t('report_failed'));
+        }
+    }
+
+    if (zReportBtn) zReportBtn.addEventListener('click', showZReport);
+
     // --- Init ---
     loadSettings();
     generateReport();
     loadOpenTabs();
     loadTillHistory();
+    loadRecentOrders();
 });

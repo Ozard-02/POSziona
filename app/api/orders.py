@@ -195,12 +195,17 @@ def delete_order(order_id):
     """Delete or revoke an order (admin only).
     If the order has stock-counted products, stock is restored."""
     db = request.args.get('db', 'default')
+    data = request.get_json(silent=True) or {}
+    reason = (data.get('reason') or '').strip()
+    if not reason:
+        return jsonify({'error': 'A reason is required to void an order',
+                        'code': 'void_reason_required'}), 400
     try:
         result = delete_order_by_id(db, order_id)
         if result:
             log_audit_event(
                 db, 'order_voided',
-                f'Order {order_id} revoked by admin', session.get('operator_id'))
+                f'Order {order_id} revoked: {reason}', session.get('operator_id'))
             return jsonify({'message': f'Order {order_id} revoked'})
         else:
             return jsonify({'error': 'Order not found'}), 404

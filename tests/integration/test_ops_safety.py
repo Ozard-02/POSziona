@@ -53,7 +53,8 @@ def test_discount_and_void_are_audited(clean_db, client):
     r = client.post(f'/api/orders/checkout?db={db_name}', json={'payment_method': 'cash'})
     order_id = r.get_json()['order_id']
 
-    r = client.delete(f'/api/orders/{order_id}?db={db_name}')
+    r = client.delete(f'/api/orders/{order_id}?db={db_name}',
+                       json={'reason': 'test void'})
     assert r.status_code == 200
 
     conn = sqlite3.connect(_get_party_db_path(db_name))

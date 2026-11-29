@@ -28,7 +28,6 @@ logger = get_logger('services.settings')
 # Device-level: invariant across parties.
 GLOBAL_KEYS = frozenset({
     'currency',
-    'tax_rate',
     'default_payment_method',
     'skip_cash_tender',
     'auto_checkout',
@@ -52,7 +51,6 @@ GLOBAL_KEYS = frozenset({
 
 DEFAULT_SETTINGS = {
     'currency': '€',
-    'tax_rate': '0.0',
     'default_payment_method': 'cash',  # None to skip, or a method name
     'skip_cash_tender': '0',  # Skip cash tender screen, auto-accept exact amount
     'auto_checkout': '0',  # When both skip_cash_tender and auto_checkout are set, checkout goes straight to receipt

@@ -161,11 +161,16 @@ def checkout_order(db_name, cart_items, payment_method, operator_id,
 
         # Record payment in the SAME transaction (an order must never
         # exist without its payment, or vice versa)
-        if tendered is not None:
+        if payment_method != 'tab':
+            # Every paid sale gets a payment row, not only cash-with-tender:
+            # card/wallet sales and API cash sales without a tendered amount
+            # were invisible to the payment report and the Z report.
+            paid_tendered = tendered if tendered is not None else total
+            paid_change = change_due if change_due is not None else 0.0
             conn.execute(
                 """INSERT INTO payments (order_id, method, amount, tendered, change_due)
                    VALUES (?, ?, ?, ?, ?)""",
-                (order_id, payment_method, total, tendered, change_due)
+                (order_id, payment_method, total, paid_tendered, paid_change)
             )
 
         # Remember the idempotency key only after everything succeeded.
@@ -243,6 +248,25 @@ def _sales_summary(conn, date_filter=None):
     # SUM() over REAL columns carries float noise into the CSV/dashboard.
     summary['total_revenue'] = _money(summary['total_revenue'])
     summary['total_discounts'] = _money(summary['total_discounts'])
+
+    # Payment split for the Z report. Payments are keyed by orders so the
+    # same ?date= window applies (cash counted at close must match this).
+    pay_where = "WHERE DATE(o.timestamp, 'localtime') = ?" if date_filter else ""
+    payment_rows = conn.execute(
+        f"""SELECT p.method, COUNT(*) AS count,
+                   COALESCE(SUM(p.amount), 0) AS total
+            FROM payments p
+            JOIN orders o ON o.id = p.order_id
+            {pay_where}
+            GROUP BY p.method
+            ORDER BY p.method""",
+        params
+    ).fetchall()
+    summary['payments'] = [
+        {'method': row['method'], 'count': row['count'],
+         'total': _money(row['total'])}
+        for row in payment_rows
+    ]
     return summary
 
 

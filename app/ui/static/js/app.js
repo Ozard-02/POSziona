@@ -224,6 +224,9 @@ function initAutoLogout(minutes) {
 // Map API error codes the operator can fix to plain-language labels.
 function apiErrorMessage(err, fallback) {
     if (err && err.data && err.data.code === 'weak_pin') return t('weak_pin');
+    if (err && err.data && err.data.code === 'void_reason_required') {
+        return t('void_reason');
+    }
     return (err && err.message) || fallback;
 }
 
