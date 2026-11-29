@@ -168,6 +168,10 @@ def _serve_forever():
 # loop exits cleanly after checkpointing instead of dying mid-request.
 _shutdown_requested = threading.Event()
 
+# The live pywebview window, when one is open. SIGTERM must close it too:
+# the Qt event loop otherwise keeps the process alive with no window.
+_active_view = None
+
 
 def _install_shutdown_handler():
     """SIGTERM → checkpoint DBs, then clean exit. Best effort, never fatal."""
@@ -181,6 +185,14 @@ def _install_shutdown_handler():
         except Exception as exc:
             print(f"Checkpoint failed: {exc}", flush=True)
         _shutdown_requested.set()
+        if _active_view is not None:
+            try:
+                _active_view.destroy()
+            except Exception:
+                pass
+            # A destroyed window may still be inside the Qt event loop;
+            # the DBs are checkpointed, so exit for real.
+            os._exit(0)
 
     try:
         signal.signal(signal.SIGTERM, _on_term)
@@ -369,12 +381,12 @@ def gui_check(state=None):
     if ok:
         lines.append("  Result:          the desktop window can open on this machine.")
     elif not linux:
-        lines.append("  Result:          NO desktop window here — POSziona will")
-        lines.append("                   fall back to the browser (it still works).")
+        lines.append("  Result:          NO desktop window here — POSziona will not")
+        lines.append("                   open a browser unless you pass --allow-browser.")
         lines.append(_native_install_hint(state.get('platform', sys.platform)))
     else:
-        lines.append("  Result:          NO desktop window here — POSziona will")
-        lines.append("                   fall back to the browser (it still works).")
+        lines.append("  Result:          NO desktop window here — POSziona will not")
+        lines.append("                   open a browser unless you pass --allow-browser.")
         lines.append(_gui_install_hint())
         lines.append("  One-time window setup from source (the system Python")
         lines.append("  sees distro GUI packages; the frozen binary may not):")
@@ -473,10 +485,10 @@ def _maybe_auto_setup_window():
         if probe.returncode != 0:
             print("    installing flask + pywebview (one time)...", flush=True)
             subprocess.run([venv_python, '-m', 'pip', 'install', '--quiet',
-                            'flask', 'pywebview'],
+                            'flask', 'pywebview', 'segno'],
                            check=True, timeout=600)
     except Exception as exc:
-        print(f"  Window setup failed ({exc}) — using the browser instead.",
+        print(f"  Window setup failed ({exc}) — continuing without the window.",
               flush=True)
         return False
 
@@ -486,26 +498,51 @@ def _maybe_auto_setup_window():
     return False  # not reached with a real execv
 
 
+def _browser_allowed():
+    return bool(os.environ.get('POSZIONA_ALLOW_BROWSER'))
+
+
+def _show_fatal_message(title, text):
+    """Last-resort visible error for windowed builds (no console)."""
+    if sys.platform == 'win32':
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, text, title, 0x10)
+        except Exception:
+            pass
+    print(f"\n{title}: {text}", flush=True)
+
+
+def _no_window_help(server_url):
+    """Plain-language next step when the desktop window cannot open."""
+    print(f"  No desktop window could open. The till is at: {server_url}",
+          flush=True)
+    print("  Start it in server-only mode on the server box, or pass",
+          flush=True)
+    print("  --allow-browser to open the system browser once.", flush=True)
+
+
 def _gui_missing_message(exc, server_url):
     """Explain why the pywebview window could not open."""
     # flush=True: frozen binaries are block-buffered on pipes/files —
     # failure messages must not die in the buffer on SIGKILL/timeout.
     print(f"\nWARNING: Desktop window unavailable ({exc}).", flush=True)
+    print(f"  The till is running at {server_url}", flush=True)
     if not sys.platform.startswith('linux'):
         # The GTK/apt/venv recipe below is Linux-only
-        print(f"  Open {server_url} in a browser instead.", flush=True)
         print(_native_install_hint(sys.platform), flush=True)
+        print("  To open it in the system browser once, pass --allow-browser.",
+              flush=True)
         return
-    print("  pywebview needs GTK+WebKit2GTK (or Qt) system libraries,", flush=True)
-    print("  which are not installed on this machine.", flush=True)
-    print(f"  Open {server_url} in a browser instead.", flush=True)
+    print("  This build expects its bundled Qt WebEngine window; if it", flush=True)
+    print("  fails, reinstall the release or run from source.", flush=True)
     print(_gui_install_hint(), flush=True)
-    print("  Or run the app window from source (uses the system Python,", flush=True)
-    print("  which can see the distro GTK packages — the frozen binary", flush=True)
-    print("  cannot). One time setup, then a real window:", flush=True)
+    print("  Source window recipe (uses the system Python and GTK):", flush=True)
     print("    python3 -m venv --system-site-packages syswin", flush=True)
     print("    syswin/bin/pip install flask pywebview segno", flush=True)
     print("    syswin/bin/python scripts/run_pos.py", flush=True)
+    print("  To open it in the system browser once, pass --allow-browser.",
+          flush=True)
 
 
 def _qt_backend_available():
@@ -536,7 +573,14 @@ def _start_window(view):
     try:
         backends = [original] if original else [None]
         if not original and _qt_backend_available():
-            backends.append('qt')
+            state = _gui_detect_state()
+            # Frozen Linux builds bundle Qt, not PyGObject: trying GTK
+            # first only produces a scary (and slow) failure before the
+            # retry. Prefer Qt when GTK is not usable.
+            if not state.get('gtk', (False, ''))[0]:
+                backends = ['qt', None]
+            else:
+                backends.append('qt')
         last_exc = None
         for backend in backends:
             if backend is None:
@@ -567,10 +611,14 @@ def _start_window(view):
 def _open_browser(server_url):
     """Auto-open the system browser (stdlib only, zero host deps).
 
-    Returns True when a browser was launched. Opt out with
-    POSZIONA_NO_BROWSER=1 (headless boxes, kiosk scripts).
+    Returns True when a browser was launched. The browser is an explicit
+    fallback, not the normal UI: it only runs when the user asked for it
+    with --allow-browser (or POSZIONA_ALLOW_BROWSER=1). POSZIONA_NO_BROWSER=1
+    still wins.
     """
     if os.environ.get('POSZIONA_NO_BROWSER'):
+        return False
+    if not os.environ.get('POSZIONA_ALLOW_BROWSER'):
         return False
     try:
         import webbrowser
@@ -659,10 +707,11 @@ def run_server_only():
         print("ERROR: Server failed to start in time")
         sys.exit(1)
 
-    print("Server ready. Running in server-only mode (no UI window).")
-    print(f"Access the POS at http://{HOST}:{PORT}/  in a browser,")
+    print("Server ready. Running in server-only mode (no window, no browser).")
+    print(f"Server URL: http://{HOST}:{PORT}/")
     _print_lan_hint()
-    print(f"or start a separate client with:  python scripts/run_pos.py --mode client")
+    print("On another device, run Posziona and choose Client (or scan the")
+    print("QR in Admin → Connect devices).")
     print("Press Ctrl+C to stop.")
 
     _serve_forever()
@@ -912,9 +961,17 @@ def run_client_only(server_url=None):
         # pywebview itself unavailable (pip package or GUI libs missing).
         # A client window is the whole point of this mode.
         _gui_missing_message(exc, server_url)
-        _open_browser(server_url)
+        if _browser_allowed():
+            _open_browser(server_url)
+        else:
+            _no_window_help(server_url)
+            _show_fatal_message(
+                'Posziona', 'The desktop window could not open.\n\n' +
+                'Start the server on the main till and run the client ' +
+                'with a working window, or pass --allow-browser.')
         sys.exit(1)
 
+    global _active_view
     view.create_window(
         title='Posziona',
         url=server_url,
@@ -923,13 +980,21 @@ def run_client_only(server_url=None):
         fullscreen=False,
         resizable=True,
     )
+    _active_view = view
     ok, exc = _start_window(view)
     if not ok:
         # No usable GUI backend (missing GTK/Qt system libs, no display...).
         # A client window is the whole point of this mode, so exit with a
         # clear message instead of a traceback.
         _gui_missing_message(exc, server_url)
-        _open_browser(server_url)
+        if _browser_allowed():
+            _open_browser(server_url)
+        else:
+            _no_window_help(server_url)
+            _show_fatal_message(
+                'Posziona', 'The desktop window could not open.\n\n' +
+                'Start the server on the main till and run the client ' +
+                'with a working window, or pass --allow-browser.')
         sys.exit(1)
 
 
@@ -964,11 +1029,20 @@ def run_server_and_client():
         print("  Continuing in server-only mode.", flush=True)
         _gui_missing_message(exc, f'http://{HOST}:{PORT}/')
         _print_lan_hint()
-        _open_browser(f'http://{HOST}:{PORT}/')
+        if _browser_allowed():
+            _open_browser(f'http://{HOST}:{PORT}/')
+        else:
+            _show_fatal_message(
+                'Posziona',
+                'The desktop window could not open.\n\n' +
+                'The server is running at http://%s:%d/\n' % (HOST, PORT) +
+                'Use posziona-server for a headless till, or pass ' +
+                '--allow-browser to use the system browser.')
         print("Press Ctrl+C to stop.")
         _serve_forever()
         return
 
+    global _active_view
     view.create_window(
         title='Posziona',
         url=f'http://{HOST}:{PORT}/',
@@ -977,6 +1051,7 @@ def run_server_and_client():
         fullscreen=False,  # Set to True for production kiosk mode
         resizable=True,
     )
+    _active_view = view
 
     # Start the pywebview event loop (retries once on Qt if the default
     # backend is broken — G2).
@@ -988,7 +1063,15 @@ def run_server_and_client():
         print("  Continuing in server-only mode.", flush=True)
         _gui_missing_message(exc, f'http://{HOST}:{PORT}/')
         _print_lan_hint()
-        _open_browser(f'http://{HOST}:{PORT}/')
+        if _browser_allowed():
+            _open_browser(f'http://{HOST}:{PORT}/')
+        else:
+            _show_fatal_message(
+                'Posziona',
+                'The desktop window could not open.\n\n' +
+                'The server is running at http://%s:%d/\n' % (HOST, PORT) +
+                'Use posziona-server for a headless till, or pass ' +
+                '--allow-browser to use the system browser.')
         print("Press Ctrl+C to stop.")
         _serve_forever()
 
@@ -1057,7 +1140,14 @@ Options:
         '--gui-check', action='store_true',
         help='Diagnose whether the desktop window can open, then exit'
     )
+    parser.add_argument(
+        '--allow-browser', action='store_true',
+        help='Emergency fallback: open the system browser when no '
+             'desktop window can open (normal launches never do)'
+    )
     args = parser.parse_args(argv)
+    if args.allow_browser:
+        os.environ['POSZIONA_ALLOW_BROWSER'] = '1'
     if args.gui_check:
         # Doctor mode: report and exit (0 = window can open, 1 = browser
         # fallback). Kept inside parse_args so both entry points (source

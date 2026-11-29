@@ -57,20 +57,30 @@ echo "=== Building binary ==="
 pyinstaller build_onefile.spec --noconfirm
 
 BINARY_PATH="dist/posziona"
+SERVER_PATH="dist/posziona-server"
 if [ -f "$BINARY_PATH" ]; then
   chmod +x "$BINARY_PATH"
-  echo ""
-  echo "=== Binary build successful! ==="
-  echo "Binary: $(realpath $BINARY_PATH)"
-  echo "Size: $(du -h $BINARY_PATH | cut -f1)"
-  echo ""
-  echo "Test it with:"
-  echo "  ./dist/posziona --mode server"
-  echo "  ./dist/posziona --mode client --server-url http://127.0.0.1:5000/"
 else
   echo "ERROR: Binary not found at expected location!"
   exit 1
 fi
+
+echo "=== Building headless server binary ==="
+pyinstaller build_server.spec --noconfirm
+if [ ! -f "$SERVER_PATH" ]; then
+  echo "ERROR: Server binary not found!"
+  exit 1
+fi
+chmod +x "$SERVER_PATH"
+
+echo ""
+echo "=== Binary build successful! ==="
+echo "App:    $(realpath $BINARY_PATH) ($(du -h $BINARY_PATH | cut -f1))"
+echo "Server: $(realpath $SERVER_PATH) ($(du -h $SERVER_PATH | cut -f1))"
+echo ""
+echo "Test them with:"
+echo "  ./dist/posziona-server          # headless till (console, Ctrl-C)"
+echo "  ./dist/posziona --mode client --server-url http://127.0.0.1:5000/"
 
 # Optionally build AppImage
 if [ "$APPIMAGE_MODE" = true ]; then

@@ -57,15 +57,15 @@ def _no_webview_at_all(monkeypatch):
 import pytest
 
 
-@pytest.mark.parametrize('no_browser,expected_opened', [
-    (False, 'open'),
-    (True, 'skip'),
+@pytest.mark.parametrize('allow_browser,expected_opened', [
+    (False, []),
+    (True, ['open']),
 ])
-def test_all_mode_fallback(monkeypatch, capsys, no_browser, expected_opened):
-    """'all' without GUI keeps serving; browser auto-opens unless opted out."""
+def test_all_mode_fallback(monkeypatch, capsys, allow_browser, expected_opened):
+    """'all' without a window keeps serving; browser is opt-in only."""
     _no_gui(monkeypatch)
-    if no_browser:
-        monkeypatch.setenv('POSZIONA_NO_BROWSER', '1')
+    if allow_browser:
+        monkeypatch.setenv('POSZIONA_ALLOW_BROWSER', '1')
     opened = []
     monkeypatch.setattr('webbrowser.open',
                         lambda url, new=0: opened.append(url) or True)
@@ -77,16 +77,17 @@ def test_all_mode_fallback(monkeypatch, capsys, no_browser, expected_opened):
     main_mod.run_server_and_client()  # must not raise
 
     out = capsys.readouterr().out
-    assert 'browser' in out
+    assert 'server-only' in out
     assert f"{main_mod.HOST}:{main_mod.PORT}" in out
-    if expected_opened == 'open':
+    assert '--allow-browser' in out
+    if expected_opened:
         assert opened == [f'http://{main_mod.HOST}:{main_mod.PORT}/']
     else:
         assert opened == []
 
 
 def test_client_mode_no_gui(monkeypatch, capsys):
-    """'client' without GUI: courtesy browser open, then exit(1) with a hint."""
+    """'client' without GUI: no browser, exit(1) with a hint."""
     _no_gui(monkeypatch)
     opened = []
     monkeypatch.setattr('webbrowser.open',
@@ -96,12 +97,12 @@ def test_client_mode_no_gui(monkeypatch, capsys):
         main_mod.run_client_only(server_url='http://127.0.0.1:5000/')
 
     assert exc_info.value.code == 1
-    assert opened == ['http://127.0.0.1:5000/']
-    assert 'browser' in capsys.readouterr().out
+    assert opened == []
+    assert '--allow-browser' in capsys.readouterr().out
 
 
 def test_all_mode_pywebview_missing_degrades(monkeypatch, capsys):
-    """No pywebview package at all: server keeps serving, browser opens (G1).
+    """No pywebview package at all: server keeps serving, no browser (G1).
 
     Regression: a top-level `import webview` used to kill the process
     before any mode decision — even plain server mode died.
@@ -119,12 +120,11 @@ def test_all_mode_pywebview_missing_degrades(monkeypatch, capsys):
 
     out = capsys.readouterr().out
     assert 'server-only' in out
-    assert 'browser' in out
-    assert opened == [f'http://{main_mod.HOST}:{main_mod.PORT}/']
+    assert opened == []
 
 
 def test_client_mode_pywebview_missing_exits_with_hint(monkeypatch, capsys):
-    """No pywebview package in client mode: browser + exit(1) + recipe (G1)."""
+    """No pywebview package in client mode: exit(1) + recipe (G1)."""
     _no_webview_at_all(monkeypatch)
     monkeypatch.setattr(main_mod.sys, 'platform', 'linux')  # Linux recipe
     opened = []
@@ -135,9 +135,9 @@ def test_client_mode_pywebview_missing_exits_with_hint(monkeypatch, capsys):
         main_mod.run_client_only(server_url='http://127.0.0.1:5000/')
 
     assert exc_info.value.code == 1
-    assert opened == ['http://127.0.0.1:5000/']
+    assert opened == []
     out = capsys.readouterr().out
-    assert 'browser' in out
+    assert '--allow-browser' in out
     assert 'system-site-packages' in out  # the one-time setup recipe
 
 
@@ -240,6 +240,9 @@ def test_start_window_retries_qt_when_default_fails(monkeypatch, capsys):
 
     monkeypatch.delenv('PYWEBVIEW_GUI', raising=False)
     monkeypatch.setattr(main_mod, '_qt_backend_available', lambda: True)
+    # GTK is usable here, so the default backend is tried first.
+    monkeypatch.setattr(main_mod, '_gui_detect_state',
+                        lambda: {'gtk': (True, 'Gtk 3.0')})
 
     ok, exc = main_mod._start_window(View())
 
@@ -247,6 +250,27 @@ def test_start_window_retries_qt_when_default_fails(monkeypatch, capsys):
     assert attempts == [None, 'qt']
     assert 'PYWEBVIEW_GUI' not in os.environ  # environment restored
     assert 'backend' in capsys.readouterr().out  # failure is reported
+
+
+def test_start_window_uses_qt_first_without_gtk(monkeypatch, capsys):
+    """Frozen Linux bundles Qt, not PyGObject: don't try GTK first."""
+    attempts = []
+
+    class View:
+        def start(self, debug=False, private_mode=False):
+            attempts.append(os.environ.get('PYWEBVIEW_GUI'))
+            return None
+
+    monkeypatch.delenv('PYWEBVIEW_GUI', raising=False)
+    monkeypatch.setattr(main_mod, '_qt_backend_available', lambda: True)
+    monkeypatch.setattr(main_mod, '_gui_detect_state',
+                        lambda: {'gtk': (False, 'no gi')})
+
+    ok, exc = main_mod._start_window(View())
+
+    assert ok is True and exc is None
+    assert attempts == ['qt']
+    assert 'PYWEBVIEW_GUI' not in os.environ
 
 
 def test_start_window_no_retry_without_qt(monkeypatch):
@@ -318,7 +342,7 @@ def test_gui_check_no_backend_falls_back(capsys):
     }
     assert main_mod.gui_check(state) == 1
     out = capsys.readouterr().out
-    assert 'fall back to the browser' in out
+    assert 'will not' in out and '--allow-browser' in out
     assert 'To enable the desktop window' in out
     assert 'system-site-packages' in out
 
@@ -336,7 +360,7 @@ def test_gui_check_missing_display(capsys):
     assert main_mod.gui_check(state) == 1
     out = capsys.readouterr().out
     assert 'MISSING (no DISPLAY/WAYLAND_DISPLAY)' in out
-    assert 'fall back to the browser' in out
+    assert 'will not' in out and '--allow-browser' in out
 
 
 def test_gui_check_macos_native_backend(capsys):
@@ -392,7 +416,7 @@ def test_gui_check_native_platforms_ignore_gtk_cef(capsys, platform, display):
     out = capsys.readouterr().out
     assert 'GTK backend' not in out
     assert 'CEF backend' not in out
-    assert 'fall back to the browser' in out
+    assert 'will not' in out and '--allow-browser' in out
 
 
 @pytest.mark.parametrize(
@@ -555,7 +579,7 @@ def test_auto_setup_installs_deps_when_probe_fails(monkeypatch, tmp_path):
     assert commands[0][1:3] == ['-c', 'import flask, webview']  # probe
     pip = commands[1]
     assert pip[1:4] == ['-m', 'pip', 'install']
-    assert 'flask' in pip and 'pywebview' in pip
+    assert 'flask' in pip and 'pywebview' in pip and 'segno' in pip
     assert len(exec_calls) == 1
     monkeypatch.delenv('POSZIONA_AUTO_WINDOW_SETUP_TRIED')
 
@@ -586,4 +610,51 @@ def test_auto_setup_failure_falls_back_to_browser(monkeypatch, tmp_path, capsys)
 
     assert main_mod._maybe_auto_setup_window() is False
     assert exec_calls == []
-    assert 'using the browser instead' in capsys.readouterr().out
+    assert 'continuing without the window' in capsys.readouterr().out
+
+
+def test_server_mode_never_opens_a_browser(monkeypatch, capsys):
+    """Mode 2 is a process: no window, no browser (2026-11-29)."""
+    opened = []
+    monkeypatch.setattr(main_mod, '_open_browser',
+                        lambda url: opened.append(url) or True)
+    monkeypatch.setattr(main_mod, '_warn_if_other_server_live', lambda: None)
+    monkeypatch.setattr(main_mod, '_install_shutdown_handler', lambda: None)
+
+    class Stop:
+        def set(self):
+            pass
+
+    main_mod._server_failed.clear()
+    main_mod._server_serving.set()
+    monkeypatch.setattr(main_mod, 'start_server', lambda: None)
+    monkeypatch.setattr(main_mod, 'check_server_ready', lambda *a, **k: True)
+    monkeypatch.setattr(main_mod, '_wait_for_server', lambda *a, **k: 'ok')
+    monkeypatch.setattr(main_mod, '_serve_forever', lambda: None)
+
+    main_mod.run_server_only()
+
+    assert opened == []
+    out = capsys.readouterr().out
+    assert 'server-only mode' in out
+
+
+def test_browser_requires_explicit_permission(monkeypatch):
+    called = []
+    monkeypatch.setattr('webbrowser.open',
+                        lambda url, new=0: called.append(url) or True)
+    monkeypatch.delenv('POSZIONA_ALLOW_BROWSER', raising=False)
+    monkeypatch.delenv('POSZIONA_NO_BROWSER', raising=False)
+    assert main_mod._open_browser('http://x:5000/') is False
+    assert called == []
+
+    monkeypatch.setenv('POSZIONA_ALLOW_BROWSER', '1')
+    assert main_mod._open_browser('http://x:5000/') is True
+    assert called == ['http://x:5000/']
+
+
+def test_allow_browser_flag_sets_the_permission(monkeypatch):
+    monkeypatch.delenv('POSZIONA_ALLOW_BROWSER', raising=False)
+    mode, url = main_mod.parse_args(['--allow-browser', '--mode', 'server'])
+    assert (mode, url) == ('server', None)
+    assert os.environ.get('POSZIONA_ALLOW_BROWSER') == '1'

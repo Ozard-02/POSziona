@@ -11,6 +11,8 @@ requires-python = ">=3.8"
 dependencies = [
     "flask>=2.3.0",
     "pywebview>=4.0.0",
+    "PySide6>=6.6; sys_platform == 'linux'",
+    "qtpy>=2.4; sys_platform == 'linux'",
     "segno>=1.6",
     "pyserial>=3.5",
     "pywin32>=300; sys_platform == 'win32'",

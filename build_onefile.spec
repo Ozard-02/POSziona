@@ -7,6 +7,15 @@ base = os.path.abspath('.')
 
 hiddenimports = collect_submodules('app')
 hiddenimports += collect_submodules('webview')
+# Linux ships a self-contained Qt WebEngine window (no system GTK needed).
+hiddenimports += [
+    'qtpy', 'qtpy.QtCore', 'qtpy.QtGui', 'qtpy.QtWidgets',
+    'qtpy.QtNetwork', 'qtpy.QtWebChannel',
+    'qtpy.QtWebEngineCore', 'qtpy.QtWebEngineWidgets',
+    'PySide6.QtCore', 'PySide6.QtGui', 'PySide6.QtWidgets',
+    'PySide6.QtNetwork', 'PySide6.QtWebChannel',
+    'PySide6.QtWebEngineCore', 'PySide6.QtWebEngineWidgets',
+]
 
 datas = []
 for subdir in ['app/ui/templates', 'app/ui/static']:

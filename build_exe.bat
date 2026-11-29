@@ -11,7 +11,7 @@ REM
 REM Usage:
 REM   build_exe.bat
 REM
-REM Output: dist\posziona.exe
+REM Output: dist\posziona.exe (windowed app) and dist\posziona-server.exe (console)
 REM
 REM To build with GUI mode (no console window), set console=False
 REM in build_exe.spec (CLI flags like --windowed cannot be combined
@@ -34,18 +34,20 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 python -m pip install pyinstaller
 
-REM Build with PyInstaller using the spec file
-echo === Running PyInstaller ===
+REM Build both binaries with PyInstaller
+echo === Running PyInstaller (windowed app) ===
 pyinstaller build_exe.spec --noconfirm
+echo === Running PyInstaller (headless server) ===
+pyinstaller build_server.spec --noconfirm
 
 echo.
 echo === Done! ===
-echo Executable: dist\%APP_NAME%.exe
+echo App:    dist\%APP_NAME%.exe
+echo Server: dist\%APP_NAME%-server.exe
 echo.
 echo To run:
-echo   dist\%APP_NAME%.exe
-echo   dist\%APP_NAME%.exe --mode server
+echo   dist\%APP_NAME%.exe                     (window)
+echo   dist\%APP_NAME%-server.exe              (headless till, console)
 echo   dist\%APP_NAME%.exe --mode client --server-url http://192.168.1.10:5000/
-echo   dist\%APP_NAME%.exe --help
 
 endlocal

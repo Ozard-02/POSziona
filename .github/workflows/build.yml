@@ -46,13 +46,17 @@ jobs:
           pip install --upgrade pip
           pip install -r requirements.txt
           pip install pyinstaller
-      - name: Build binary
+      - name: Build app binary (Qt WebEngine window)
         run: venv/bin/pyinstaller build_onefile.spec --noconfirm --distpath dist
-      - name: Upload binary artifact
+      - name: Build headless server binary
+        run: venv/bin/pyinstaller build_server.spec --noconfirm --distpath dist
+      - name: Upload binary artifacts
         uses: actions/upload-artifact@v5
         with:
           name: posziona-linux
-          path: dist/posziona
+          path: |
+            dist/posziona
+            dist/posziona-server
           if-no-files-found: error
 
   # ── Windows .exe ────────────────────────────────────────────────
@@ -73,13 +77,17 @@ jobs:
           pip install -r requirements.txt
           pip install pyinstaller
           pip install pywebview[win64]  # native backend for Windows
-      - name: Build EXE (one-file, windowed)
+      - name: Build EXE (windowed app)
         run: venv\Scripts\pyinstaller build_exe.spec --noconfirm --distpath dist
-      - name: Upload EXE artifact
+      - name: Build EXE (headless server)
+        run: venv\Scripts\pyinstaller build_server.spec --noconfirm --distpath dist
+      - name: Upload EXE artifacts
         uses: actions/upload-artifact@v5
         with:
           name: posziona-windows
-          path: dist/posziona.exe
+          path: |
+            dist/posziona.exe
+            dist/posziona-server.exe
           if-no-files-found: error
 
   # ── Release assets (only on tag push) ───────────────────────────
@@ -108,5 +116,7 @@ jobs:
           files: |
             dist/posziona
             dist/posziona.exe
+            dist/posziona-server
+            dist/posziona-server.exe
           tag_name: ${{ github.ref_name }}
           name: Release ${{ github.ref_name }}
