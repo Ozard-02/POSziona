@@ -66,10 +66,14 @@ document.addEventListener('DOMContentLoaded', function() {
                     var btn = document.createElement('button');
                     btn.textContent = p.name + (p.name === db ? ' ✓' : '');
                     btn.className = 'btn-secondary party-menu-btn';
-                    btn.addEventListener('click', function() {
+                    btn.addEventListener('click', async function() {
                         closePartyMenu();
                         if (!p.name || p.name === db) return;
-                        if (cart.length > 0 && !confirm(t('switch_party_confirm'))) return;
+                        if (cart.length > 0) {
+                            const ok = await confirmDialog(t('group_party'),
+                                t('switch_party_confirm'), t('confirm'));
+                            if (!ok) return;
+                        }
                         switchActiveParty(p.name, db);
                     });
                     partyMenuList.appendChild(btn);
@@ -535,14 +539,14 @@ document.addEventListener('DOMContentLoaded', function() {
     // Logout button — available to all operators (not just admin)
     if (logoutBtn) {
         logoutBtn.addEventListener('click', async () => {
-            if (confirm(t('log_out_confirm'))) {
-                try {
-                    await fetchJSON(`${API_BASE}/auth/logout?db=${db}`, { method: 'POST' });
-                } catch (e) {
-                    // Ignore logout errors — still redirect
-                }
-                window.location.href = '/';
+            const ok = await confirmDialog(t('logout'), t('log_out_confirm'), t('logout'));
+            if (!ok) return;
+            try {
+                await fetchJSON(`${API_BASE}/auth/logout?db=${db}`, { method: 'POST' });
+            } catch (e) {
+                // Ignore logout errors — still redirect
             }
+            window.location.href = '/';
         });
     }
 
@@ -554,15 +558,18 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // --- Discount modal ---
-    function openDiscountModal() {
+    async function openDiscountModal() {
         if (cart.length === 0) {
             showError(t('empty_cart'));
             return;
         }
 
-        // Build a simple discount prompt
-        var discountInput = prompt(
-            t('discount_prompt')
+        // Same dialog system as the rest of the app (no native prompt).
+        var discountInput = await promptDialog(
+            t('discount_btn'),
+            t('discount'),
+            '',
+            {help: t('discount_prompt'), required: false}
         );
 
         if (discountInput === null) return; // User cancelled
@@ -615,7 +622,7 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
         if (cart.length === 0) {
-            showError('Add items to cart first');
+            showError(t('empty_cart'));
             return;
         }
         // Fresh sale, fresh key — retries of THIS sale reuse it, so a
@@ -1209,8 +1216,9 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
-        const newPriceStr = prompt(t('enter_new_price'), String(product.price));
-        if (!newPriceStr) return;
+        const newPriceStr = await promptDialog(t('edit_price'), t('enter_new_price'),
+            String(product.price), {type: 'number', inputmode: 'decimal'});
+        if (newPriceStr === null) return;
 
         const newPrice = parseFloat(newPriceStr);
         if (isNaN(newPrice) || newPrice < 0) {
@@ -1266,7 +1274,8 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         const currentStock = product.stock_count === null ? '' : String(product.stock_count);
-        const newStockStr = prompt(t('enter_new_stock'), currentStock);
+        const newStockStr = await promptDialog(t('stock'), t('enter_new_stock'),
+            currentStock, {type: 'number', inputmode: 'numeric'});
         if (newStockStr === null) return; // User cancelled
 
         const trimmed = newStockStr.trim();

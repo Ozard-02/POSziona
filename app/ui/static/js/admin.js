@@ -139,7 +139,7 @@ document.addEventListener('DOMContentLoaded', function() {
             document.body.removeChild(a);
             URL.revokeObjectURL(url);
         } catch (e) {
-            showError('Failed to export recap: ' + (e.message || e));
+            showError(t('export_failed') + ': ' + (e.message || e));
         }
     }
 
@@ -175,11 +175,12 @@ document.addEventListener('DOMContentLoaded', function() {
     async function editItemPrice(productId, row) {
         const currentPriceCell = row.cells[3];
         const currentPrice = parseFloat(currentPriceCell.textContent.replace(/[€$]/, ''));
-        const newPriceStr = prompt('Enter new price:', String(currentPrice));
-        if (!newPriceStr) return;
+        const newPriceStr = await promptDialog(t('edit_price'), t('enter_new_price'),
+            String(currentPrice), {type: 'number', inputmode: 'decimal', help: t('invalid_price')});
+        if (newPriceStr === null) return;
         const newPrice = parseFloat(newPriceStr);
         if (isNaN(newPrice) || newPrice < 0) {
-            showError('Please enter a valid price');
+            showError(t('invalid_price'));
             return;
         }
         try {
@@ -189,7 +190,7 @@ document.addEventListener('DOMContentLoaded', function() {
             });
             currentPriceCell.textContent = formatCurrency(newPrice);
         } catch (e) {
-            showError('Failed to update price: ' + (e.message || e));
+            showError(t('price_update_failed') + ': ' + (e.message || e));
         }
     }
 
@@ -203,7 +204,7 @@ document.addEventListener('DOMContentLoaded', function() {
             availCell.textContent = available ? t('yes') : t('no');
             availCell.className = available ? 'status-active' : 'status-inactive';
         } catch (e) {
-            showError('Failed to update availability: ' + (e.message || e));
+            showError(t('availability_update_failed') + ': ' + (e.message || e));
         }
     }
     
@@ -378,12 +379,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 isActive: document.getElementById('edit-product-active').checked ? 1 : 0
             };
             if (!formData.name || isNaN(formData.price)) {
-                showError('Name and price are required');
+                showError(t('name_price_required'));
                 return false;
             }
         };
 
-        const confirmed = await showDialog('Edit Product', html, 'Save', onConfirm);
+        const confirmed = await showDialog(t('edit_product'), html, t('save'), onConfirm);
         if (!confirmed || !formData) return;
 
         try {
@@ -403,70 +404,20 @@ document.addEventListener('DOMContentLoaded', function() {
             });
             loadProducts();
         } catch (e) {
-            showError('Failed to update product: ' + (e.message || e));
+            showError(t('product_update_failed') + ': ' + (e.message || e));
         }
     }
 
     async function deleteProduct(productId, productName) {
-        if (!confirm(`Delete "${productName}"? This cannot be undone if it has sales history.`)) return;
+        const ok = await confirmDialog(t('delete_product'),
+            productName + ' — ' + t('delete_product_confirm'), t('delete'), true);
+        if (!ok) return;
         try {
             await fetchJSON(`${API_BASE}/products/products/${productId}?db=${db}`, { method: 'DELETE' });
             loadProducts();
         } catch(e) {
-            showError('Failed to delete product: ' + (e.message || e));
+            showError(t('product_delete_failed') + ': ' + (e.message || e));
         }
-    }
-
-    // Helper to show a simple dialog with custom content
-    function showDialog(title, htmlContent, confirmBtnText, onConfirm) {
-        const overlay = document.createElement('div');
-        overlay.className = 'dialog-overlay';
-
-        const dialog = document.createElement('div');
-        dialog.className = 'dialog-content';
-        dialog.setAttribute('role', 'dialog');
-        dialog.setAttribute('aria-modal', 'true');
-        dialog.setAttribute('aria-label', title);
-        dialog.innerHTML = `
-            <h3>${title}</h3>
-            <div id="dialog-content">${htmlContent}</div>
-            <div class="dialog-buttons">
-                <button id="dialog-cancel" class="btn-secondary btn-sm" type="button">${t('cancel')}</button>
-                <button id="dialog-confirm" class="btn-primary btn-sm" type="button">${confirmBtnText}</button>
-            </div>
-        `;
-
-        overlay.appendChild(dialog);
-        document.body.appendChild(overlay);
-
-        // Keyboard-first: put the caret in the first field of the dialog.
-        const firstField = dialog.querySelector('input, select, textarea');
-        if (firstField) {
-            setTimeout(function() { firstField.focus(); }, 0);
-        }
-
-        return new Promise((resolve) => {
-            document.getElementById('dialog-cancel').onclick = () => {
-                document.body.removeChild(overlay);
-                resolve(false);
-            };
-            document.getElementById('dialog-confirm').onclick = () => {
-                // Run optional onConfirm callback before removing overlay
-                if (onConfirm) {
-                    const result = onConfirm();
-                    if (result === false) return; // Cancelled by handler
-                }
-                document.body.removeChild(overlay);
-                resolve(true);
-            };
-            // Allow closing by clicking overlay
-            overlay.onclick = (e) => {
-                if (e.target === overlay) {
-                    document.body.removeChild(overlay);
-                    resolve(false);
-                }
-            };
-        });
     }
 
     // === CSV Import ===
@@ -524,7 +475,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // Parse CSV into JSON rows (handles quoted fields with embedded commas/newlines)
         const result = parseCsv(csvText);
         if (result.lines.length < 2) {
-            showError('CSV must have a header row and at least one data row');
+            showError(t('csv_header_required'));
             return;
         }
 
@@ -533,7 +484,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const requiredCols = ['section', 'name', 'price'];
         const missingCols = requiredCols.filter(c => !headers.includes(c));
         if (missingCols.length > 0) {
-            showError('CSV is missing required columns: ' + missingCols.join(', ') +
+            showError(t('csv_missing_columns') + ': ' + missingCols.join(', ') +
                   '\n\nExpected columns: section, subsection, name, price, sku (optional), stock_count (optional), tags (optional)');
             return;
         }
@@ -572,18 +523,15 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         if (errors.length > 0) {
-            if (confirm('Found ' + errors.length + ' validation error(s):\n\n' +
-                        errors.slice(0, 10).join('\n') +
-                        (errors.length > 10 ? '\n... and ' + (errors.length - 10) + ' more' : '') +
-                        '\n\nImport the valid rows anyway?')) {
-                // Continue with valid rows
-            } else {
-                return;
-            }
+            const message = errors.slice(0, 10).join(' · ') +
+                (errors.length > 10 ? ' · … ' + (errors.length - 10) : '') +
+                ' — ' + t('import_errors_confirm');
+            const ok = await confirmDialog(t('import_errors'), message, t('confirm'));
+            if (!ok) return;
         }
 
         if (rows.length === 0) {
-            showError('No valid data rows found after validation');
+            showError(t('csv_no_valid_rows'));
             return;
         }
 
@@ -595,7 +543,7 @@ document.addEventListener('DOMContentLoaded', function() {
             showSuccess(result.message);
             loadProducts();
         } catch(e) {
-            showError('Import failed: ' + (e.message || e));
+            showError(t('import_failed') + ': ' + (e.message || e));
         }
     }
 
@@ -626,12 +574,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 csvText = document.getElementById('csv-input').value.trim();
             }
             if (!csvText) {
-                showError('Please select a CSV file or paste CSV content');
+                showError(t('csv_select_file'));
                 return false; // Don't close the dialog
             }
         };
         return new Promise((resolve) => {
-            showDialog('CSV Import', html, 'Import', onConfirm).then(confirmed => {
+            showDialog(t('csv_import'), html, t('import'), onConfirm).then(confirmed => {
                 if (confirmed && csvText !== null) {
                     resolve(csvText);
                 } else {
@@ -666,7 +614,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 URL.revokeObjectURL(dataUrl);
             }, 5000);
         } catch(e) {
-            showError('Export failed: ' + (e.message || e));
+            showError(t('export_failed') + ': ' + (e.message || e));
         }
     }
 
@@ -726,7 +674,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (sectionDupBtn) {
                 sectionDupBtn.onclick = () => {
                     if (!selectedParty) {
-                        showError('Please select a party to duplicate first.');
+                        showError(t('select_party_duplicate'));
                         return;
                     }
                     duplicateParty(selectedParty);
@@ -786,12 +734,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 endDate: document.getElementById('dup-party-end-date').value
             };
             if (!formData.name) {
-                showError('Party name is required');
+                showError(t('party_name_required'));
                 return false;
             }
         };
 
-        const confirmed = await showDialog('Duplicate Party', html, 'Duplicate', onConfirm);
+        const confirmed = await showDialog(t('duplicate') + ' ' + t('group_party'), html, t('duplicate'), onConfirm);
         if (!confirmed || !formData) return;
 
         try {
@@ -805,13 +753,13 @@ document.addEventListener('DOMContentLoaded', function() {
             });
             loadParties();
         } catch (e) {
-            showError('Failed to duplicate party: ' + (e.message || e));
+            showError(t('duplicate_party_failed') + ': ' + (e.message || e));
         }
     }
 
     async function exportPartyRecapCsv(partyName) {
         if (!partyName) {
-            showError('Please select a party to export first.');
+            showError(t('select_party_export'));
             return;
         }
         try {
@@ -832,17 +780,19 @@ document.addEventListener('DOMContentLoaded', function() {
             document.body.removeChild(a);
             URL.revokeObjectURL(url);
         } catch (e) {
-            showError('Failed to export recap: ' + (e.message || e));
+            showError(t('export_failed') + ': ' + (e.message || e));
         }
     }
     
     async function deleteParty(partyName) {
-        if (!confirm(`Delete party "${partyName}"? This cannot be undone.`)) return;
+        const ok = await confirmDialog(t('delete_party'),
+            partyName + ' — ' + t('delete_party_confirm'), t('delete'), true);
+        if (!ok) return;
         try {
             await fetch(`${API_BASE}/parties/${partyName}?db=${db}`, { method: 'DELETE' });
             loadParties();
         } catch (e) {
-            showError('Failed to delete party');
+            showError(t('delete_party_failed'));
         }
     }
     
@@ -872,9 +822,11 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     
     async function resetOperatorPin(operatorId) {
-        const newPin = prompt('Enter new 4-digit PIN:');
-        if (!newPin || !/^\d{4}$/.test(newPin)) {
-            showError('PIN must be 4 digits');
+        const newPin = await promptDialog(t('reset_pin'), t('new_pin'), '',
+            {inputmode: 'numeric', maxlength: 4, help: t('pin_help')});
+        if (newPin === null) return;
+        if (!/^\d{4}$/.test(newPin)) {
+            showError(t('pin_help'));
             return;
         }
         
@@ -885,7 +837,7 @@ document.addEventListener('DOMContentLoaded', function() {
             });
             loadOperators();
         } catch (e) {
-            showError('Failed to reset PIN');
+            showError(t('reset_pin_failed'));
         }
     }
     
@@ -1032,28 +984,54 @@ document.addEventListener('DOMContentLoaded', function() {
         const tag = await fetchJSON(`${API_BASE}/products/tags/${tagId}?db=${db}`);
         if (!tag) return;
 
-        const newName = prompt('Tag name:', tag.name);
-        if (newName === null) return;
-        const newColor = prompt('Tag color (hex, e.g. #3498db):', tag.color || '#3498db');
-        const newBgColor = prompt('Background color for products (hex, leave empty for none):', tag.bg_color || '');
-        const newTextColor = prompt('Text color for products (hex, leave empty for default):', tag.text_color || '');
-
-        if (newName === null || newColor === null) return;
+        const html = `
+            <div class="form-group">
+                <label for="tag-name">${escapeHtml(t('tag_name'))}</label>
+                <input id="tag-name" class="form-control" value="${escapeHtml(tag.name)}">
+            </div>
+            <div class="form-group">
+                <label for="tag-color">${escapeHtml(t('tag_badge'))}</label>
+                <input id="tag-color" class="form-control" value="${escapeHtml(tag.color || '#3498db')}">
+                <p class="form-help-text">${escapeHtml(t('tag_color_help'))}</p>
+            </div>
+            <div class="form-group">
+                <label for="tag-bg">${escapeHtml(t('tag_background'))}</label>
+                <input id="tag-bg" class="form-control" value="${escapeHtml(tag.bg_color || '')}">
+                <p class="form-help-text">${escapeHtml(t('tag_bg_help'))}</p>
+            </div>
+            <div class="form-group">
+                <label for="tag-text">${escapeHtml(t('tag_text'))}</label>
+                <input id="tag-text" class="form-control" value="${escapeHtml(tag.text_color || '')}">
+                <p class="form-help-text">${escapeHtml(t('tag_text_help'))}</p>
+            </div>`;
+        let values = null;
+        const ok = await showDialog(t('edit_tag'), html, t('save'), function() {
+            const name = document.getElementById('tag-name').value.trim();
+            if (!name) {
+                document.getElementById('tag-name').focus();
+                return false;
+            }
+            values = {
+                name: name,
+                color: document.getElementById('tag-color').value.trim(),
+                bg_color: document.getElementById('tag-bg').value.trim() || null,
+                text_color: document.getElementById('tag-text').value.trim() || null
+            };
+            return true;
+        });
+        if (!ok || !values) return;
 
         await fetchJSON(`${API_BASE}/products/tags/${tagId}?db=${db}`, {
             method: 'PUT',
-            body: JSON.stringify({
-                name: newName.trim() || tag.name,
-                color: newColor,
-                bg_color: newBgColor || null,
-                text_color: newTextColor || null
-            })
+            body: JSON.stringify(values)
         });
         loadTags();
     };
 
     window.deleteTag = async function(tagId) {
-        if (!confirm('Delete this tag? It will be removed from all products.')) return;
+        const ok = await confirmDialog(t('delete_tag'), t('delete_tag_confirm'),
+            t('delete'), true);
+        if (!ok) return;
         await fetchJSON(`${API_BASE}/products/tags/${tagId}?db=${db}`, { method: 'DELETE' });
         loadTags();
     };
@@ -1134,13 +1112,13 @@ document.addEventListener('DOMContentLoaded', function() {
             };
             
             if (!formData.name || isNaN(formData.price)) {
-                showError('Name and price are required');
+                showError(t('name_price_required'));
                 return false; // Don't close the dialog
             }
         };
         
         // Create dialog and get the promise
-        const dialogPromise = showDialog('Add New Product', html, 'Create', onConfirm);
+        const dialogPromise = showDialog(t('add_new_product'), html, t('create'), onConfirm);
         
         // Attach handlers to dropdown elements (they exist in DOM now)
         const sectionSelectEl = document.getElementById('new-product-section');
@@ -1186,7 +1164,7 @@ document.addEventListener('DOMContentLoaded', function() {
             // Create new section if requested
             if (formData.sectionId === '__new_section__') {
                 if (!formData.newSectionName) {
-                    showError('New section name is required');
+                    showError(t('section_name_required'));
                     return;
                 }
                 await fetchJSON(`${API_BASE}/products/sections?db=${db}`, {
@@ -1196,7 +1174,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 const updatedSections = await fetchJSON(`${API_BASE}/products/?db=${db}`);
                 const newSection = updatedSections.find(s => s.name === formData.newSectionName);
                 if (!newSection) {
-                    showError('Failed to create section');
+                    showError(t('create_section_failed'));
                     return;
                 }
                 sectionId = newSection.id;
@@ -1205,12 +1183,12 @@ document.addEventListener('DOMContentLoaded', function() {
             // Create new subsection if requested
             if (formData.subsectionId === '__new_subsection__') {
                 if (!formData.newSubsectionName) {
-                    showError('New subsection name is required');
+                    showError(t('subsection_name_required'));
                     return;
                 }
                 const sid = parseInt(sectionId);
                 if (!sid) {
-                    showError('Section must be selected before creating a subsection');
+                    showError(t('select_section_first'));
                     return;
                 }
                 await fetchJSON(`${API_BASE}/products/subsections?db=${db}`, {
@@ -1221,14 +1199,14 @@ document.addEventListener('DOMContentLoaded', function() {
                 const matchingSection = updatedSections.find(s => s.id == sid);
                 const newSub = matchingSection ? matchingSection.subsections.find(s => s.name === formData.newSubsectionName) : null;
                 if (!newSub) {
-                    showError('Failed to create subsection');
+                    showError(t('create_subsection_failed'));
                     return;
                 }
                 subsectionId = newSub.id;
             }
 
             if (!sectionId || !subsectionId || formData.sectionId === '' || formData.subsectionId === '') {
-                showError('Section and subsection are required');
+                showError(t('section_subsection_required'));
                 return;
             }
 
@@ -1245,7 +1223,7 @@ document.addEventListener('DOMContentLoaded', function() {
             });
             loadProducts();
         } catch(e) {
-            showError('Failed to create product: ' + (e.message || e));
+            showError(t('create_product_failed') + ': ' + (e.message || e));
         }
     }
 
@@ -1315,12 +1293,12 @@ document.addEventListener('DOMContentLoaded', function() {
             };
 
             if (!formData.name) {
-                showError('Party name is required');
+                showError(t('party_name_required'));
                 return false; // Don't close the dialog
             }
         };
 
-        const confirmed = await showDialog('Create New Party', html, 'Create', onConfirm);
+        const confirmed = await showDialog(t('create_new_party'), html, t('create'), onConfirm);
         if (!confirmed || !formData) return;
 
         try {
@@ -1346,7 +1324,7 @@ document.addEventListener('DOMContentLoaded', function() {
             }
             loadParties();
         } catch(e) {
-            showError('Failed to create party: ' + (e.message || e));
+            showError(t('create_party_failed') + ': ' + (e.message || e));
         }
     });
 
@@ -1361,16 +1339,37 @@ document.addEventListener('DOMContentLoaded', function() {
         templateLink.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(templateCsv);
     }
     
-    document.getElementById('add-operator-btn').addEventListener('click', () => {
-        const name = prompt('Operator name:');
-        const pin = prompt('4-digit PIN:');
-        if (name && /^\d{4}$/.test(pin)) {
-            fetchJSON(`${API_BASE}/auth/operators?db=${db}`, {
+    document.getElementById('add-operator-btn').addEventListener('click', async () => {
+        const html = `
+            <div class="form-group">
+                <label for="operator-name">${escapeHtml(t('operator_name'))}</label>
+                <input id="operator-name" class="form-control">
+            </div>
+            <div class="form-group">
+                <label for="operator-pin">${escapeHtml(t('new_pin'))}</label>
+                <input id="operator-pin" class="form-control" inputmode="numeric" maxlength="4">
+                <p class="form-help-text">${escapeHtml(t('pin_help'))}</p>
+            </div>`;
+        let values = null;
+        const ok = await showDialog(t('add_operator'), html, t('save'), function() {
+            const name = document.getElementById('operator-name').value.trim();
+            const pin = document.getElementById('operator-pin').value.trim();
+            if (!name || !/^\d{4}$/.test(pin)) {
+                document.getElementById(name ? 'operator-pin' : 'operator-name').focus();
+                return false;
+            }
+            values = {name, pin, role: 'operator'};
+            return true;
+        });
+        if (!ok || !values) return;
+        try {
+            await fetchJSON(`${API_BASE}/auth/operators?db=${db}`, {
                 method: 'POST',
-                body: JSON.stringify({ name, pin, role: 'operator' })
-            }).then(() => loadOperators());
-        } else {
-            showError('Invalid name or PIN');
+                body: JSON.stringify(values)
+            });
+            loadOperators();
+        } catch (e) {
+            showError(e.message || String(e));
         }
     });
     
@@ -1412,7 +1411,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 dashboardLink.setAttribute('aria-current', 'page');
             }
         }).catch(err => {
-            showError('Failed to save settings: ' + err);
+            showError(t('save_settings_failed') + ': ' + err);
         });
     });
 
@@ -1463,7 +1462,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const textColor = document.getElementById('new-tag-text-color').value;
 
         if (!name) {
-            showError('Tag name is required');
+            showError(t('tag_name_required'));
             return;
         }
 
@@ -1485,7 +1484,7 @@ document.addEventListener('DOMContentLoaded', function() {
             // Refresh tag list
             loadTags();
         } catch(e) {
-            showError('Failed to create tag: ' + (e.message || e));
+            showError(t('create_tag_failed') + ': ' + (e.message || e));
         }
     });
 
@@ -1494,7 +1493,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const tagId = document.getElementById('tag-select').value;
 
         if (!productId || !tagId) {
-            showError('Select a product and a tag');
+            showError(t('select_product_and_tag'));
             return;
         }
 
@@ -1505,7 +1504,7 @@ document.addEventListener('DOMContentLoaded', function() {
             });
             loadProductTags(productId);
         } catch(e) {
-            showError('Failed to assign tag: ' + e);
+            showError(t('assign_tag_failed') + ': ' + e);
         }
     });
 
@@ -1620,7 +1619,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // Bulk Edit Attributes button
     document.getElementById('bulk-edit-btn').addEventListener('click', async function() {
         if (selectedProductIds.length === 0) {
-            showError('No products selected');
+            showError(t('no_products_selected'));
             return;
         }
         const updates = await showBulkEditDialog();
@@ -1637,14 +1636,16 @@ document.addEventListener('DOMContentLoaded', function() {
             showSuccess(result.message);
             loadProducts();
         } catch (e) {
-            showError('Bulk update failed: ' + (e.message || e));
+            showError(t('bulk_update_failed') + ': ' + (e.message || e));
         }
     });
 
     // Bulk Mark Active/Inactive
     document.getElementById('bulk-active-btn').addEventListener('click', async function() {
         if (selectedProductIds.length === 0) return;
-        if (!confirm(`Mark ${selectedProductIds.length} product(s) as active?`)) return;
+        const okActive = await confirmDialog(t('bulk_activate'),
+            selectedProductIds.length + ' · ' + t('bulk_available_confirm'), t('confirm'));
+        if (!okActive) return;
         try {
             await fetchJSON(`${API_BASE}/products/products/bulk?db=${db}`, {
                 method: 'POST',
@@ -1655,13 +1656,15 @@ document.addEventListener('DOMContentLoaded', function() {
             });
             loadProducts();
         } catch (e) {
-            showError('Failed to update: ' + (e.message || e));
+            showError(t('update_failed') + ': ' + (e.message || e));
         }
     });
 
     document.getElementById('bulk-inactive-btn').addEventListener('click', async function() {
         if (selectedProductIds.length === 0) return;
-        if (!confirm(`Mark ${selectedProductIds.length} product(s) as inactive?`)) return;
+        const okInactive = await confirmDialog(t('bulk_deactivate'),
+            selectedProductIds.length + ' · ' + t('bulk_unavailable_confirm'), t('confirm'));
+        if (!okInactive) return;
         try {
             await fetchJSON(`${API_BASE}/products/products/bulk?db=${db}`, {
                 method: 'POST',
@@ -1672,14 +1675,16 @@ document.addEventListener('DOMContentLoaded', function() {
             });
             loadProducts();
         } catch (e) {
-            showError('Failed to update: ' + (e.message || e));
+            showError(t('update_failed') + ': ' + (e.message || e));
         }
     });
 
     // Bulk Delete Products
     document.getElementById('bulk-delete-btn').addEventListener('click', async function() {
         if (selectedProductIds.length === 0) return;
-        if (!confirm(`Delete ${selectedProductIds.length} product(s)? This cannot be undone.`)) return;
+        const okDelete = await confirmDialog(t('bulk_delete'),
+            selectedProductIds.length + ' · ' + t('bulk_delete_confirm'), t('delete'), true);
+        if (!okDelete) return;
         try {
             // Delete each product individually (API supports single-product DELETE)
             for (const productId of selectedProductIds) {
@@ -1687,12 +1692,12 @@ document.addEventListener('DOMContentLoaded', function() {
                     method: 'DELETE'
                 });
             }
-            showSuccess(`Deleted ${selectedProductIds.length} product(s)`);
+            showSuccess(t('deleted_products') + ': ' + selectedProductIds.length);
             selectedProductIds = [];
             document.getElementById('bulk-edit-bar').style.display = 'none';
             loadProducts();
         } catch(e) {
-            showError('Failed to delete products: ' + (e.message || e));
+            showError(t('delete_products_failed') + ': ' + (e.message || e));
         }
     });
 
@@ -1775,7 +1780,7 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         };
 
-        const confirmed = await showDialog('Bulk Edit Attributes', html, 'Apply Changes', onConfirm);
+        const confirmed = await showDialog(t('bulk_edit'), html, t('apply_changes'), onConfirm);
         if (!confirmed || !updates) return null;
 
         return updates;
@@ -1784,7 +1789,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // === Assign Tags to Selected Products ===
     document.getElementById('bulk-assign-tags-btn').addEventListener('click', async function() {
         if (selectedProductIds.length === 0) {
-            showError('No products selected');
+            showError(t('no_products_selected'));
             return;
         }
 
@@ -1806,12 +1811,12 @@ document.addEventListener('DOMContentLoaded', function() {
             const selectedTagOpts = document.getElementById('bulk-assign-tags-select').selectedOptions;
             selectedTagIds = Array.from(selectedTagOpts).map(opt => parseInt(opt.value));
             if (selectedTagIds.length === 0) {
-                showError('Please select at least one tag');
+                showError(t('select_one_tag'));
                 return false; // Don't close the dialog
             }
         };
 
-        const confirmed = await showDialog('Assign Tags', html, 'Assign', onConfirm);
+        const confirmed = await showDialog(t('assign_tags_heading'), html, t('assign'), onConfirm);
         if (!confirmed || !selectedTagIds || selectedTagIds.length === 0) return;
 
         try {
@@ -1822,10 +1827,10 @@ document.addEventListener('DOMContentLoaded', function() {
                     updates: { tags: selectedTagIds }
                 })
             });
-            showSuccess(`Assigned ${selectedTagIds.length} tag(s) to ${selectedProductIds.length} product(s)`);
+            showSuccess(t('assigned_tags') + ': ' + selectedTagIds.length + ' / ' + selectedProductIds.length);
             loadProducts();
         } catch (e) {
-            showError('Failed to assign tags: ' + (e.message || e));
+            showError(t('assign_tags_failed') + ': ' + (e.message || e));
         }
     });
 
@@ -1891,7 +1896,9 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     async function restoreBackup(snapshot) {
-        if (!confirm(t('restore_confirm'))) return;
+        const ok = await confirmDialog(t('restore'), t('restore_confirm'),
+            t('restore'), true);
+        if (!ok) return;
         try {
             const result = await fetchJSON(
                 `${API_BASE}/parties/${encodeURIComponent(db)}/restore`, {

@@ -126,9 +126,11 @@ document.addEventListener('DOMContentLoaded', function() {
         if (method === 'cash') {
             // Same prompt pattern as the till count: exact amount by
             // default, change is computed and shown.
-            const raw = prompt(
-                t('tendered') + ' (' + formatCurrency(tab.total) + '):',
-                String(tab.total));
+            const raw = await promptDialog(
+                t('settle'),
+                t('tendered') + ' (' + formatCurrency(tab.total) + ')',
+                String(tab.total),
+                {type: 'number', inputmode: 'decimal'});
             if (raw === null) return;
             body.tendered = raw;
         }
@@ -183,9 +185,12 @@ document.addEventListener('DOMContentLoaded', function() {
             try {
                 const st = await fetchJSON(`${API_BASE}/orders/cash-counts/expected?db=${db}`);
                 const expected = Number(st.expected_cash) || 0;
-                const raw = prompt(
+                const raw = await promptDialog(
+                    t('cash_close'),
                     t('counted_cash') + ' (' + t('expected_cash') + ' ' +
-                    formatCurrency(expected) + '):', String(expected));
+                    formatCurrency(expected) + ')',
+                    String(expected),
+                    {type: 'number', inputmode: 'decimal'});
                 if (raw === null) return;
                 const row = await fetchJSON(`${API_BASE}/orders/cash-counts?db=${db}`, {
                     method: 'POST',

@@ -189,6 +189,125 @@ function showSuccess(message) {
     showToast(message, 'success');
 }
 
+// One in-app dialog system for every screen. Native prompt()/confirm()
+// break the kiosk look, are not translatable and cannot be styled.
+// Keyboard-first: first field focused, Enter confirms, Escape cancels,
+// Tab is trapped inside, focus returns where it was.
+function showDialog(title, htmlContent, confirmBtnText, onConfirm, danger) {
+    const overlay = document.createElement('div');
+    overlay.className = 'dialog-overlay';
+
+    const dialog = document.createElement('div');
+    dialog.className = 'dialog-content';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-label', title);
+    dialog.innerHTML = `
+        <h3>${escapeHtml(title)}</h3>
+        <div id="dialog-content">${htmlContent}</div>
+        <div class="dialog-buttons">
+            <button id="dialog-cancel" class="btn-secondary" type="button">${escapeHtml(t('cancel'))}</button>
+            <button id="dialog-confirm" class="${danger ? 'btn-danger' : 'btn-primary'}" type="button">${escapeHtml(confirmBtnText)}</button>
+        </div>
+    `;
+
+    const previousFocus = document.activeElement;
+    overlay.appendChild(dialog);
+    document.body.appendChild(overlay);
+
+    const cancelBtn = dialog.querySelector('#dialog-cancel');
+    const confirmBtn = dialog.querySelector('#dialog-confirm');
+    const firstField = dialog.querySelector('input, select, textarea');
+    setTimeout(function() {
+        (firstField || confirmBtn).focus();
+    }, 0);
+
+    return new Promise((resolve) => {
+        function close(result) {
+            document.removeEventListener('keydown', onKey, true);
+            if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+            if (previousFocus && previousFocus.focus) previousFocus.focus();
+            resolve(result);
+        }
+
+        function onKey(e) {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                close(false);
+                return;
+            }
+            if (e.key !== 'Tab') return;
+            const focusables = dialog.querySelectorAll(
+                'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])');
+            if (!focusables.length) return;
+            const first = focusables[0];
+            const last = focusables[focusables.length - 1];
+            if (e.shiftKey && document.activeElement === first) {
+                e.preventDefault();
+                last.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
+                e.preventDefault();
+                first.focus();
+            }
+        }
+
+        dialog.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') {
+                e.preventDefault();
+                confirmBtn.click();
+            }
+        });
+        document.addEventListener('keydown', onKey, true);
+
+        cancelBtn.onclick = () => close(false);
+        confirmBtn.onclick = () => {
+            if (onConfirm) {
+                const result = onConfirm();
+                if (result === false) return;
+            }
+            close(true);
+        };
+        overlay.onclick = (e) => {
+            if (e.target === overlay) close(false);
+        };
+    });
+}
+
+function confirmDialog(title, message, confirmText, danger) {
+    return showDialog(title, '<p class="dialog-message">' + escapeHtml(message) + '</p>',
+        confirmText || t('confirm'), null, danger);
+}
+
+function promptDialog(title, label, value, opts) {
+    opts = opts || {};
+    const html = `
+        <div class="form-group">
+            <label for="dialog-input">${escapeHtml(label)}</label>
+            <input id="dialog-input" class="form-input-block"
+                   type="${opts.type || 'text'}"
+                   value="${escapeHtml(value == null ? '' : value)}"
+                   placeholder="${escapeHtml(opts.placeholder || '')}"
+                   ${opts.inputmode ? 'inputmode="' + opts.inputmode + '"' : ''}
+                   ${opts.maxlength ? 'maxlength="' + opts.maxlength + '"' : ''}>
+            ${opts.help ? '<p class="form-help-text">' + escapeHtml(opts.help) + '</p>' : ''}
+        </div>`;
+    let result = null;
+    return new Promise((resolve) => {
+        showDialog(title, html, opts.confirmText || t('save'), function() {
+            const input = document.getElementById('dialog-input');
+            result = input ? input.value.trim() : '';
+            if (opts.required !== false && result === '') {
+                if (input) {
+                    input.style.borderColor = 'var(--danger)';
+                    input.focus();
+                }
+                return false;
+            }
+            return true;
+        }, false).then((ok) => resolve(ok ? result : null));
+    });
+}
+
 function showBanner(message) {
     // Persistent, unmissable banner for critical events (e.g. database
     // corruption). Stays until explicitly dismissed — unlike toasts.

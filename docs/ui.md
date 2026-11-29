@@ -34,7 +34,9 @@ Screens must use the variables, not literals:
 | Layout | `--topbar-h`, `--rail-w`, `--cart-w` |
 
 Palette: canvas `#f6f5f1`, surface `#ffffff`, ink `#1b1e1c`, accent
-`#136f55`, danger `#b42318`.
+`#136f55`, danger `#b42318`. Muted text `--ink-3` is `#667069` so the
+10.5-12px labels pass AA on white, surface-2 and surface-3 (the old
+`#858c86` was 3.45:1 / 3.02:1).
 
 ## App shells
 
@@ -60,8 +62,17 @@ Palette: canvas `#f6f5f1`, surface `#ffffff`, ink `#1b1e1c`, accent
   `.data-table th.num` + `td.num` right-align numeric columns. Do not put a
   second bordered card around the table.
 - **Modals**: one system (`.modal` + `.modal-content`), max-height with
-  scroll, header/body/footer rhythm. Generated admin dialogs use
-  `.dialog-overlay` + `.dialog-content` with the same tokens.
+  scroll, header/body/footer rhythm. Generated dialogs use
+  `.dialog-overlay` + `.dialog-content` through the shared helpers in
+  `app.js`: `showDialog(title, html, confirmText, onConfirm, danger)`,
+  `confirmDialog(...)` and `promptDialog(...)`. Keyboard-first: first field
+  focused, Enter confirms, Escape cancels, Tab stays inside, focus returns
+  to the opener. No native `prompt()`/`confirm()` in normal use.
+- **Dialogs**: destructive confirms use the red `btn-danger`; normal
+  confirms stay green. A `promptDialog` input is a normal `.form-control`.
+- **Touch is opt-in**: a `pointer: coarse` media query grows `.btn-sm`,
+  cart qty/remove buttons, topbar actions and rail items to 44px. The login
+  shows a 3x4 PIN keypad only on coarse pointers; keyboard stays default.
 - **Tags**: the client's colours are kept. `readableTextColor()` in `app.js`
   chooses ink or white when no explicit text colour was set.
 
@@ -71,11 +82,15 @@ Palette: canvas `#f6f5f1`, surface `#ffffff`, ink `#1b1e1c`, accent
   + Reports/Admin/Settings/Logout in the top bar. Rail = sections; grid =
   products (150px min, 104px min height); cart = line items, totals, 50px
   Checkout. Empty states for products and cart.
-- **Login**: brand mark, one question ("Where are you selling?"), two mode
-  rows, then party/operator/PIN with visible labels. The one-operator case
-  hides the operator field, not just the select. The home follows the device
-  language (Italian is the default): `create_app()` injects `ui_language`
-  for the first paint, because `/api/settings` is operator-only.
+- **Login**: sign-in is the default screen; the mode/remote/recent panel is
+  behind "Use another till". Compact brand, one task heading, a reserved
+  status row (dot + till name + version + screens, or "not reachable"),
+  party line when there is one party, operator picker when there are two,
+  then PIN and a full-width primary. Login and Connect have busy states.
+  The one-operator case hides the operator field, not just the select. The
+  home follows the device language (Italian is the default):
+  `create_app()` injects `ui_language` for the first paint, because
+  `/api/settings` is operator-only.
 - **Reports**: toolbar, three stat cards, open tabs, items sold, till counts.
   Open tabs is above the sales report because it is money still to collect.
 - **Admin**: ACTIVE nav item is real (`aria-current="page"`), page header =
