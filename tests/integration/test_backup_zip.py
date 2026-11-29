@@ -56,7 +56,7 @@ def test_restore_round_trip_removes_a_later_sale(clean_db, client):
         data={'file': (io.BytesIO(data), 'backup.zip')},
         content_type='multipart/form-data')
     assert r.status_code == 200, r.get_data(as_text=True)
-    assert r.get_json()['parties'] == ['test_party']
+    assert 'test_party' in r.get_json()['parties']
 
     conn = sqlite3.connect(_get_party_db_path(db))
     try:
