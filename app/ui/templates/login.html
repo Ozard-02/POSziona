@@ -13,12 +13,76 @@
             </div>
         </header>
 
-        <!-- Startup screen: mode + server selection -->
-        <div id="startup-screen" class="auth-panel">
+        <!-- Shared server status: the split-brain alarm and the "am I on the
+             right till?" answer, visible on both panels. Height is reserved
+             in CSS so the async /api/status reply cannot shift the form. -->
+        <div id="server-status" class="server-status" role="status" aria-live="polite" data-state="loading">
+            <span class="server-dot" aria-hidden="true"></span>
+            <span id="server-identity" class="server-identity"></span>
+        </div>
+
+        <!-- Sign in (the default screen). Server switching is one link away. -->
+        <div id="login-form-container" class="login-form-container auth-panel">
+            <p class="auth-kicker" data-i18n="welcome_back">Welcome back</p>
+            <h1 data-i18n="sign_in">Sign in</h1>
+            <p class="auth-sub" data-i18n="sign_in_hint">Choose the party and your name, then enter your PIN.</p>
+            <div class="login-form">
+                <div class="form-group" id="party-field">
+                    <label for="party-select" data-i18n="group_party">Party</label>
+                    <select id="party-select" aria-label="Party">
+                        <option value="" disabled selected data-i18n="loading">Loading…</option>
+                    </select>
+                </div>
+                <!-- One party? A read-only line is enough and keeps the form
+                     short. Two or more keep the picker. -->
+                <div id="party-line" class="party-line hidden">
+                    <span class="party-line-label" data-i18n="group_party">Party</span>
+                    <strong id="party-line-name"></strong>
+                </div>
+                <!-- Which operator: chosen, not guessed from the PIN. Hidden
+                     when the party has a single active operator. -->
+                <div class="form-group hidden" id="operator-field">
+                    <label for="operator-select" data-i18n="operator">Operator</label>
+                    <select id="operator-select" class="hidden" aria-label="Operator"></select>
+                </div>
+                <div class="form-group">
+                    <label for="pin-input">PIN</label>
+                    <input type="password" id="pin-input" placeholder="••••" maxlength="4"
+                           autocomplete="off" inputmode="numeric" aria-label="PIN">
+                </div>
+                <!-- Touch-only keypad: a tablet joining as a client has no
+                     hardware keyboard, and a PIN is the only input it needs. -->
+                <div id="pin-keypad" class="pin-keypad hidden" role="group"
+                     aria-label="PIN keypad">
+                    <button type="button" data-key="1">1</button>
+                    <button type="button" data-key="2">2</button>
+                    <button type="button" data-key="3">3</button>
+                    <button type="button" data-key="4">4</button>
+                    <button type="button" data-key="5">5</button>
+                    <button type="button" data-key="6">6</button>
+                    <button type="button" data-key="7">7</button>
+                    <button type="button" data-key="8">8</button>
+                    <button type="button" data-key="9">9</button>
+                    <button type="button" data-key="back" class="key-back"
+                            id="keypad-back" aria-label="Backspace">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9l-6-7z"/><path d="M12 9l5 6M17 9l-5 6"/></svg>
+                    </button>
+                    <button type="button" data-key="0">0</button>
+                    <button type="button" data-key="enter" class="key-enter"
+                            id="keypad-enter" aria-label="Sign in">OK</button>
+                </div>
+                <p id="no-operators" class="error hidden" role="alert"></p>
+                <p id="login-error" class="error hidden" role="alert"></p>
+                <button id="login-btn" class="btn-primary btn-block" type="button">Login</button>
+                <button id="switch-till" class="link-btn" type="button" data-i18n="switch_till">Use another till</button>
+            </div>
+        </div>
+
+        <!-- Startup screen: mode + server selection (one link away). -->
+        <div id="startup-screen" class="auth-panel hidden">
             <p class="auth-kicker" data-i18n="start_shift">Start the shift</p>
             <h1 id="startup-title">Posziona</h1>
             <p id="startup-subtitle" class="auth-sub">Select startup mode</p>
-            <p id="server-identity" class="server-identity hidden"></p>
 
             <div id="recent-servers" class="recent-servers hidden">
                 <p id="recent-title">Recent servers — tap to reconnect</p>
@@ -59,38 +123,11 @@
                     <p class="form-help-text" data-i18n="till_address_hint">Ask at the main till, then type the address shown on its screen.</p>
                 </div>
                 <p id="remote-error" class="error hidden" role="alert"></p>
-                <button id="connect-btn" class="btn-primary" type="button">Connect</button>
-                <button id="back-to-modes" class="btn-secondary" type="button">Back</button>
+                <button id="connect-btn" class="btn-primary btn-block" type="button">Connect</button>
+                <button id="back-to-modes" class="btn-secondary btn-block" type="button">Back</button>
             </div>
-        </div>
 
-        <!-- Login form (hidden until mode is chosen) -->
-        <div id="login-form-container" class="login-form-container auth-panel hidden">
-            <p class="auth-kicker" data-i18n="welcome_back">Welcome back</p>
-            <h1 data-i18n="sign_in">Sign in</h1>
-            <p class="auth-sub" data-i18n="sign_in_hint">Choose the party and your name, then enter your PIN.</p>
-            <div class="login-form">
-                <div class="form-group">
-                    <label for="party-select" data-i18n="group_party">Party</label>
-                    <select id="party-select" aria-label="Party">
-                        <option value="" disabled selected data-i18n="loading">Loading…</option>
-                    </select>
-                </div>
-                <!-- Which operator: chosen, not guessed from the PIN. Hidden
-                     when the party has a single active operator. -->
-                <div class="form-group hidden" id="operator-field">
-                    <label for="operator-select" data-i18n="operator">Operator</label>
-                    <select id="operator-select" class="hidden" aria-label="Operator"></select>
-                </div>
-                <div class="form-group">
-                    <label for="pin-input">PIN</label>
-                    <input type="password" id="pin-input" placeholder="••••" maxlength="4"
-                           autocomplete="off" inputmode="numeric" aria-label="PIN">
-                </div>
-                <p id="no-operators" class="error hidden" role="alert"></p>
-                <p id="login-error" class="error hidden" role="alert"></p>
-                <button id="login-btn" class="btn-primary" type="button">Login</button>
-            </div>
+            <button id="back-to-sign-in" class="link-btn" type="button" data-i18n="back_to_sign_in">Back to sign in</button>
         </div>
     </div>
 </main>
@@ -112,10 +149,27 @@ document.addEventListener('DOMContentLoaded', function() {
     var backToModesBtn = document.getElementById('back-to-modes');
 
     var pinInput = document.getElementById('pin-input');
+    var pinKeypad = document.getElementById('pin-keypad');
     var loginBtn = document.getElementById('login-btn');
     var partySelect = document.getElementById('party-select');
+    var partyField = document.getElementById('party-field');
+    var partyLine = document.getElementById('party-line');
+    var partyLineName = document.getElementById('party-line-name');
     var operatorSelect = document.getElementById('operator-select');
     var noOperators = document.getElementById('no-operators');
+    var switchTillBtn = document.getElementById('switch-till');
+    var backToSignInBtn = document.getElementById('back-to-sign-in');
+    var serverStatus = document.getElementById('server-status');
+    var serverIdentity = document.getElementById('server-identity');
+
+    // A tablet has no hardware keyboard: show the on-screen keypad and do
+    // not steal focus into the PIN field (that would cover it with the OS
+    // keyboard). Desktop keeps the exact old keyboard flow.
+    var coarsePointer = false;
+    try {
+        coarsePointer = window.matchMedia('(pointer: coarse)').matches;
+    } catch (e) {}
+    if (coarsePointer && pinKeypad) pinKeypad.classList.remove('hidden');
 
     // Party dropdown: which party DB this login (and the whole shift)
     // works against. PINs are per-party, so the db travels with login.
@@ -136,11 +190,41 @@ document.addEventListener('DOMContentLoaded', function() {
                     partySelect.appendChild(opt);
                 })
                 .then(function() {
+                    updatePartyDisplay();
                     return loadOperators();
                 });
         } else {
             focusFirstField();
         }
+    }
+
+    // No mode question on first contact: the sign-in form is the default.
+    // "Use another till" opens the old mode/remote/recent panel.
+    function showStartup() {
+        loginFormContainer.classList.add('hidden');
+        startupScreen.classList.remove('hidden');
+        remoteConnect.classList.add('hidden');
+        if (modeOptions) modeOptions.classList.remove('hidden');
+        if (modeLocalBtn) modeLocalBtn.focus();
+    }
+
+    // One party is a fact, not a choice: a quiet line replaces the picker.
+    function updatePartyDisplay() {
+        if (!partySelect) return;
+        var single = partySelect.options.length <= 1;
+        if (partyField) partyField.classList.toggle('hidden', single);
+        if (partyLine) partyLine.classList.toggle('hidden', !single);
+        if (partyLineName) partyLineName.textContent = partySelect.value || '';
+    }
+
+    // /api/status line: name, version, and whether another screen is open.
+    // Failure is shown, never silently hidden (a dead server is the one
+    // thing the operator must see before typing a PIN).
+    function setServerStatus(state, text) {
+        if (!serverStatus) return;
+        serverStatus.dataset.state = state;
+        if (serverIdentity) serverIdentity.textContent = text;
+        serverStatus.title = text;
     }
 
     function currentParty() {
@@ -189,13 +273,16 @@ document.addEventListener('DOMContentLoaded', function() {
         if (operatorSelect && !operatorSelect.classList.contains('hidden')
                 && operatorSelect.options.length > 1) {
             operatorSelect.focus();
-        } else if (pinInput && !pinInput.disabled) {
+        } else if (pinInput && !pinInput.disabled && !coarsePointer) {
             pinInput.focus();
         }
     }
 
     if (partySelect) {
-        partySelect.addEventListener('change', function() { loadOperators(false); });
+        partySelect.addEventListener('change', function() {
+            updatePartyDisplay();
+            loadOperators(false);
+        });
     }
 
     // --- Recent servers: one-tap reconnect (localStorage, max 5) ---
@@ -262,30 +349,36 @@ document.addEventListener('DOMContentLoaded', function() {
             // box this page comes from before logging in — plus how many
             // screens are already connected (a missing till is the
             // cheapest split-brain alarm).
-            var ident = document.getElementById('server-identity');
-            if (ident) {
-                var ver = (st && st.version) ? ' (v' + st.version + ')' : '';
-                var screens = (st && st.connected_screens) || 0;
-                ident.textContent = t('this_server') + ': ' + name + ver +
-                    ' · ' + screens + ' ' + t(screens === 1 ? 'screen_connected' : 'screens_connected');
-                ident.classList.remove('hidden');
+            var parts = [name];
+            if (st && st.version) parts.push('v' + st.version);
+            var screens = (st && st.connected_screens) || 0;
+            if (screens > 1) {
+                parts.push(screens + ' ' + t('screens_connected'));
+            } else if (screens === 1) {
+                parts.push('1 ' + t('screen_connected'));
+            } else {
+                parts.push(t('only_this_till'));
             }
-        }).catch(function() { renderRecent(); });
+            setServerStatus('online', parts.join(' · '));
+        }).catch(function() {
+            setServerStatus('offline', t('server_unreachable_short'));
+            renderRecent();
+        });
     }
 
-    // ?mode=local (set by the Connect button when hopping to another
-    // server) → skip mode selection, show the login form straight away.
-    // Without this, Connect reloaded the mode screen forever.
-    var params;
-    try {
-        params = new URLSearchParams(window.location.search);
-    } catch (e) {
-        params = null;
-    }
-    if (params && params.get('mode') === 'local') {
-        showLoginForm();
-    }
+    // Sign in is the default on every entry path. ?mode=local (set by the
+    // Connect button when hopping) lands here too; the mode panel is now a
+    // deliberate detour from the "Use another till" link, not a gate.
+    setServerStatus('loading', t('loading'));
+    showLoginForm();
     rememberThisServer();
+
+    if (switchTillBtn) {
+        switchTillBtn.addEventListener('click', showStartup);
+    }
+    if (backToSignInBtn) {
+        backToSignInBtn.addEventListener('click', showLoginForm);
+    }
 
     // Mode: Local Server — just show the login form
     modeLocalBtn.addEventListener('click', function() {
@@ -321,6 +414,22 @@ document.addEventListener('DOMContentLoaded', function() {
         loginError.classList.remove('hidden');
     }
 
+    // One busy state for every async button: the label says what is
+    // happening and the button cannot fire twice (the old silent wait
+    // invited double clicks).
+    function setBusy(btn, busy, busyKey, normalKey) {
+        if (!btn) return;
+        if (busy) {
+            btn.disabled = true;
+            btn.setAttribute('aria-busy', 'true');
+            btn.textContent = t(busyKey);
+        } else {
+            btn.disabled = false;
+            btn.removeAttribute('aria-busy');
+            btn.textContent = t(normalKey);
+        }
+    }
+
     // Probe before navigating: a wrong address shows a friendly error
     // instead of a dead page. Plain fetch: /api/status is the one
     // endpoint that answers cross-origin (see create_app).
@@ -330,6 +439,7 @@ document.addEventListener('DOMContentLoaded', function() {
         function fail() {
             if (done) return;
             done = true;
+            setBusy(connectBtn, false, 'connecting', 'connect');
             showRemoteError(t('remote_unreachable'));
             serverInput.focus();
         }
@@ -364,6 +474,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Connect to remote server
     connectBtn.addEventListener('click', function() {
+        if (connectBtn.disabled) return;
         var input = serverInput.value.trim();
         if (!input) {
             showRemoteError(t('remote_empty'));
@@ -374,7 +485,7 @@ document.addEventListener('DOMContentLoaded', function() {
         try {
             origin = normalizeServerInput(input);
         } catch (e) {
-            showRemoteError(t('remote_invalid') + ' ' + input);
+            showRemoteError(t('remote_invalid'));
             serverInput.focus();
             return;
         }
@@ -385,6 +496,7 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
         // Probe first: only hop when the server actually answers.
+        setBusy(connectBtn, true, 'connecting', 'connect');
         probeThenGo(origin);
     });
 
@@ -393,7 +505,9 @@ document.addEventListener('DOMContentLoaded', function() {
         if (e.key === 'Enter') connectBtn.click();
     });
 
+    var loginBusy = false;
     function attemptLogin() {
+        if (loginBusy) return;
         if (loginError) loginError.classList.add('hidden');
         var pin = pinInput.value.trim();
         if (!pin || pin.length < 4) {
@@ -409,6 +523,8 @@ document.addEventListener('DOMContentLoaded', function() {
             body.operator_id = Number(operatorSelect.value);
         }
 
+        loginBusy = true;
+        setBusy(loginBtn, true, 'signing_in', 'login');
         fetch('/api/auth/login?db=' + encodeURIComponent(party), {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
@@ -418,6 +534,8 @@ document.addEventListener('DOMContentLoaded', function() {
         .then(function(res) {
             var data = res.data;
             if (data.error) {
+                loginBusy = false;
+                setBusy(loginBtn, false, 'signing_in', 'login');
                 showLoginError(loginErrorMessage(data, res.status));
                 pinInput.value = '';
                 pinInput.focus();
@@ -436,6 +554,8 @@ document.addEventListener('DOMContentLoaded', function() {
         })
         .catch(function() {
             // Server died mid-login (or never was one): say so, stay put.
+            loginBusy = false;
+            setBusy(loginBtn, false, 'signing_in', 'login');
             showLoginError(t('server_unreachable'));
             pinInput.focus();
         });
@@ -455,6 +575,21 @@ document.addEventListener('DOMContentLoaded', function() {
     pinInput.addEventListener('keypress', (e) => {
         if (e.key === 'Enter') attemptLogin();
     });
+
+    if (pinKeypad) {
+        pinKeypad.addEventListener('click', function(e) {
+            var keyBtn = e.target.closest('button[data-key]');
+            if (!keyBtn || !pinInput) return;
+            var key = keyBtn.dataset.key;
+            if (key === 'back') {
+                pinInput.value = pinInput.value.slice(0, -1);
+            } else if (key === 'enter') {
+                attemptLogin();
+            } else if (pinInput.value.length < 4) {
+                pinInput.value += key;
+            }
+        });
+    }
 });
 </script>
 {% endblock %}

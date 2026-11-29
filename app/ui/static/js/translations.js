@@ -213,18 +213,26 @@ const translations = {
         // Startup screen
         startup_title: 'Where are you selling?',
         startup_subtitle: 'Choose this till or connect to another one.',
-        brand_tagline: 'Point of sale',
+        brand_tagline: 'Party till',
         start_shift: 'Start the shift',
         welcome_back: 'Welcome back',
         sign_in: 'Sign in',
         sign_in_hint: 'Choose the party and your name, then enter your PIN.',
         loading: 'Loading…',
+        signing_in: 'Signing in…',
+        connecting: 'Connecting…',
+        switch_till: 'Use another till',
+        back_to_sign_in: 'Back to sign in',
+        only_this_till: 'only this till',
+        server_unreachable_short: 'Server not reachable',
+        keypad_backspace: 'Backspace',
+        keypad_enter: 'Sign in',
         till_address: 'Till address',
         till_address_hint: 'Ask at the main till, then type the address shown on its screen.',
         mode_local: 'This till',
-        mode_local_desc: 'Log in on the server in the address bar',
+        mode_local_desc: 'Sign in here, on this till',
         remote_empty: 'Type the address shown on the main till screen first',
-        remote_invalid: 'That address looks wrong:',
+        remote_invalid: 'That address doesn’t look right — check it and try again',
         remote_unreachable: 'Could not reach that server — check the address, and that both devices use the same Wi-Fi',
         server_unreachable: 'Server not reachable — check the connection and try again',
         connection_lost: 'Connection to the server lost — sales are NOT being recorded. Check this device\'s Wi-Fi and that the server screen is on.',
@@ -493,18 +501,26 @@ const translations = {
         // Startup screen
         startup_title: 'Dove stai vendendo?',
         startup_subtitle: 'Scegli questa cassa o collegati a un\'altra.',
-        brand_tagline: 'Punto cassa',
+        brand_tagline: 'Cassa per feste',
         start_shift: 'Inizia il turno',
         welcome_back: 'Bentornato',
         sign_in: 'Accedi',
         sign_in_hint: 'Scegli la festa e il tuo nome, poi inserisci il PIN.',
         loading: 'Caricamento…',
+        signing_in: 'Accesso…',
+        connecting: 'Connessione…',
+        switch_till: 'Usa un\'altra cassa',
+        back_to_sign_in: 'Torna all\'accesso',
+        only_this_till: 'solo questa cassa',
+        server_unreachable_short: 'Server non raggiungibile',
+        keypad_backspace: 'Cancella',
+        keypad_enter: 'Accedi',
         till_address: 'Indirizzo della cassa',
         till_address_hint: 'Chiedi alla cassa principale, poi digita l\'indirizzo mostrato sul suo schermo.',
         mode_local: 'Questa cassa',
-        mode_local_desc: 'Accedi sul server nella barra degli indirizzi',
+        mode_local_desc: 'Accedi qui, su questa cassa',
         remote_empty: 'Digita prima l\'indirizzo mostrato sulla cassa principale',
-        remote_invalid: 'Indirizzo non valido:',
+        remote_invalid: 'Indirizzo non valido — controlla e riprova',
         remote_unreachable: 'Server non raggiungibile — controlla l\'indirizzo e che entrambi i dispositivi usino lo stesso Wi-Fi',
         server_unreachable: 'Server non raggiungibile — controlla la connessione e riprova',
         connection_lost: 'Connessione al server persa — le vendite NON vengono registrate. Controlla il Wi-Fi di questo dispositivo e che lo schermo del server sia acceso.',
@@ -634,4 +650,9 @@ function translateLoginPage() {
 
     var operatorSelect = document.getElementById('operator-select');
     if (operatorSelect) operatorSelect.setAttribute('aria-label', t('operator'));
+
+    var keypadBack = document.getElementById('keypad-back');
+    if (keypadBack) keypadBack.setAttribute('aria-label', t('keypad_backspace'));
+    var keypadEnter = document.getElementById('keypad-enter');
+    if (keypadEnter) keypadEnter.setAttribute('aria-label', t('keypad_enter'));
 }

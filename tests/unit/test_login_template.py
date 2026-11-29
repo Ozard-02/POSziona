@@ -17,8 +17,8 @@ def test_login_shell_markers(client):
         assert 'startup-screen' in html
         assert 'login-form-container' in html
     # Connect: same-origin shows login, hop carries ?mode=local (no mode loop).
+    # The page no longer needs to parse it: sign-in is the default screen.
     assert "?mode=local" in html
-    assert "params.get('mode') === 'local'" in html
     assert "origin === window.location.origin" in html  # own IP retyped: no hop
     assert "origin + '/?mode=local'" in html  # probe-then-hop, no blind navigate
     # One-tap reconnect: localStorage recent list.
@@ -34,6 +34,25 @@ def test_login_shell_markers(client):
     assert 'id="remote-error"' in html
     assert 'id="login-error"' in html
     assert 'alert(' not in html
+
+
+def test_login_starts_on_sign_in(client):
+    """The PIN screen is the default; server/mode choice is a detour.
+
+    2026-11-29 polish: a non-technical operator opening the till should
+    not have to answer "this till or another one" before signing in.
+    """
+    html = client.get('/').get_data(as_text=True)
+    assert 'id="startup-screen" class="auth-panel hidden"' in html
+    assert 'id="login-form-container" class="login-form-container auth-panel"' in html
+    assert 'id="switch-till"' in html
+    assert 'id="back-to-sign-in"' in html
+    assert "switchTillBtn.addEventListener('click', showStartup)" in html
+    assert "backToSignInBtn.addEventListener('click', showLoginForm)" in html
+    # Status is shared by both panels and has a reserved height.
+    assert 'id="server-status"' in html
+    assert 'id="server-identity"' in html
+    assert "setServerStatus('offline'" in html
 
 
 def test_remote_panel_lives_outside_hidden_parent(client):

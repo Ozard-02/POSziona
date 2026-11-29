@@ -64,10 +64,12 @@ def test_client_auto_localhost_names_override(monkeypatch, capsys):
 
 
 def test_login_identity_markers(client):
-    """Mode screen shows WHICH server this page comes from."""
+    """The shared status line shows WHICH server this page comes from."""
     html = client.get('/').get_data(as_text=True)
+    assert 'id="server-status"' in html
     assert 'id="server-identity"' in html
-    assert "t('this_server')" in html
+    assert "setServerStatus('online'" in html
+    assert "setServerStatus('offline'" in html
 
 
 def test_server_start_warns_about_live_network_server(monkeypatch, capsys):
