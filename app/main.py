@@ -8,6 +8,7 @@ Startup modes (selectable at startup):
   2. server          — Start Flask only, no pywebview window (for remote/browser access)
   3. client          — Open pywebview window only, connecting to an already-running server
 """
+import json
 import os
 import shutil
 import subprocess
@@ -20,7 +21,10 @@ import socket
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app import create_app
-from app.utils.config import HOST, PORT, BIND_HOST
+from app.utils.config import HOST, PORT, BIND_HOST, DATA_DIR
+
+# Last server this client connected to (one-tap reconnect in client mode).
+CLIENT_CONFIG = os.path.join(DATA_DIR, 'client.json')
 
 # pywebview is imported LAZILY (G1 audit 2026-10-25): a top-level import
 # kills the whole process at startup wherever the package or its GUI
@@ -750,6 +754,67 @@ def _safe_input(prompt):
         return None
 
 
+def _load_last_server():
+    """Last server this client connected to, if the file is valid."""
+    try:
+        with open(CLIENT_CONFIG) as f:
+            data = json.load(f)
+        url = data.get('last_server')
+        if isinstance(url, str) and _normalize_server_url(url):
+            return url
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
+def _save_last_server(url):
+    """Remember a reachable till for next start (best effort, atomic)."""
+    if not url:
+        return
+    try:
+        os.makedirs(os.path.dirname(CLIENT_CONFIG), exist_ok=True)
+        tmp = CLIENT_CONFIG + '.tmp'
+        with open(tmp, 'w') as f:
+            json.dump({'last_server': url}, f)
+        os.replace(tmp, CLIENT_CONFIG)
+    except OSError:
+        pass
+
+
+def _scan_for_servers():
+    """One discovery pass: UDP beacons, then the /24 TCP fallback."""
+    from app.utils.discovery import discover, scan_tcp_servers, tcp_scan_enabled
+    found = discover()
+    if not found and tcp_scan_enabled():
+        # Some Wi-Fi APs isolate clients or drop UDP broadcast: beacons
+        # never arrive even when the server is reachable over TCP.
+        print("  No beacon answers — probing the network directly (TCP)...")
+        found = scan_tcp_servers(PORT)
+    return found
+
+
+def _choose_found_server(found):
+    """Print the numbered menu; return a URL, or None for manual entry."""
+    print("  Found on this network:")
+    for i, srv in enumerate(found, 1):
+        tag = f"  (v{srv['version']})" if srv.get('version') else ''
+        print(f"    {i}. {srv['name']} — {srv['url']}{tag}")
+    print("    0. Enter address manually")
+    raw = _safe_input("  Select server [1-%d] (default 1): " % len(found))
+    if raw is None:
+        print("  Aborted. Tip: pass the server directly with "
+              "--server-url http://<ip>:5000/")
+        sys.exit(1)
+    choice = raw.strip()
+    if choice == '':
+        return found[0]['url']
+    if choice.isdigit() and 1 <= int(choice) <= len(found):
+        return found[int(choice) - 1]['url']
+    if choice != '0':
+        print("  Invalid choice, enter the address manually.")
+    return None
+
+
 def _discover_or_ask_server():
     """Find a server: LAN beacons first, manual entry as fallback.
 
@@ -757,37 +822,17 @@ def _discover_or_ask_server():
     (blank re-prompts — it must NOT start a silent local server, which
     would split sales across two databases in multi-machine setups).
     """
-    from app.utils.discovery import discover, scan_tcp_servers, tcp_scan_enabled
     print(f"No server detected on {HOST}:{PORT}.")
     print("  Scanning the local network for POSziona servers...")
-    found = discover()
-    if not found and tcp_scan_enabled():
-        # Some Wi-Fi APs isolate clients or drop UDP broadcast: beacons
-        # never arrive even when the server is reachable over TCP.
-        print("  No beacon answers — probing the network directly (TCP)...")
-        found = scan_tcp_servers(PORT)
+    found = _scan_for_servers()
     if found:
-        print("  Found on this network:")
-        for i, srv in enumerate(found, 1):
-            tag = f"  (v{srv['version']})" if srv.get('version') else ''
-            print(f"    {i}. {srv['name']} — {srv['url']}{tag}")
-        print("    0. Enter address manually")
-        raw = _safe_input("  Select server [1-%d] (default 1): " % len(found))
-        if raw is None:
-            print("  Aborted. Tip: pass the server directly with "
-                  "--server-url http://<ip>:5000/")
-            sys.exit(1)
-        choice = raw.strip()
-        if choice == '':
-            return found[0]['url']
-        if choice == '0':
-            pass  # fall through to manual entry below
-        elif choice.isdigit() and 1 <= int(choice) <= len(found):
-            return found[int(choice) - 1]['url']
-        else:
-            print("  Invalid choice, enter the address manually.")
+        chosen = _choose_found_server(found)
+        if chosen:
+            _save_last_server(chosen)
+            return chosen
     else:
         print("  No servers found on this network.")
+        print("  Type R and press Enter to search again, or enter an address below.")
     print("  To connect to a server on another machine, enter its address below.\n")
     while True:
         raw = _safe_input(
@@ -797,6 +842,17 @@ def _discover_or_ask_server():
                   "--server-url http://<ip>:5000/")
             sys.exit(1)
         user_input = raw.strip()
+        if user_input.lower() in ('r', 'retry'):
+            print("  Searching again...")
+            found = _scan_for_servers()
+            if found:
+                chosen = _choose_found_server(found)
+                if chosen:
+                    _save_last_server(chosen)
+                    return chosen
+            else:
+                print("  Still no servers found.\n")
+            continue
         if not user_input:
             # No silent local server here: in a 2-machine setup that would
             # fork sales into a second database (split-brain). 'all' mode
@@ -808,6 +864,7 @@ def _discover_or_ask_server():
             print(f"  Not a valid address: {user_input!r} — try again.\n")
             continue
         if _server_reachable(server_url):
+            _save_last_server(server_url)
             return server_url
         _unreachable_hint(server_url)
         print("  Try again.\n")
@@ -826,7 +883,15 @@ def run_client_only(server_url=None):
             print("  (to pick another, restart with "
                   "--server-url http://<ip>:5000/)")
         else:
-            server_url = _discover_or_ask_server()
+            last = _load_last_server()
+            if last:
+                print(f"  Trying the last till: {last}")
+                if _server_reachable(last):
+                    server_url = last
+                else:
+                    print("  Last till not reachable — searching the network...")
+            if server_url is None:
+                server_url = _discover_or_ask_server()
     else:
         normalized = _normalize_server_url(server_url)
         if normalized is None:

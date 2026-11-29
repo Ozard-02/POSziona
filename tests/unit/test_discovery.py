@@ -297,3 +297,50 @@ def test_tcp_scan_ignores_non_pos_and_honours_opt_out(monkeypatch):
     monkeypatch.setenv('POSZIONA_NO_TCP_SCAN', '1')
     monkeypatch.setattr(discovery, '_local_24_hosts', _never)
     assert discovery.scan_tcp_servers(5000) == []
+
+
+def test_last_server_round_trip_and_garbage(tmp_path, monkeypatch):
+    """Client mode remembers the last till; a broken file is ignored."""
+    import app.main as main_mod
+
+    monkeypatch.setattr(main_mod, 'CLIENT_CONFIG', str(tmp_path / 'client.json'))
+    assert main_mod._load_last_server() is None
+    main_mod._save_last_server('http://192.168.1.10:5000/')
+    assert main_mod._load_last_server() == 'http://192.168.1.10:5000/'
+
+    (tmp_path / 'client.json').write_text('{not json')
+    assert main_mod._load_last_server() is None
+
+
+def test_manual_connection_saves_last_server(monkeypatch, capsys):
+    import builtins
+    import app.main as main_mod
+
+    saved = []
+    monkeypatch.setattr('app.utils.discovery.discover', lambda *a, **k: [])
+    monkeypatch.setattr(builtins, 'input', lambda *a: '192.168.1.5')
+    monkeypatch.setattr(main_mod, '_server_reachable', lambda *a, **k: True)
+    monkeypatch.setattr(main_mod, '_save_last_server', saved.append)
+
+    assert main_mod._discover_or_ask_server() == 'http://192.168.1.5:5000/'
+    assert saved == ['http://192.168.1.5:5000/']
+
+
+def test_r_rescans_instead_of_leaving_manual_entry(monkeypatch, capsys):
+    """A client started before the server can search again (B3a)."""
+    import builtins
+    import app.main as main_mod
+
+    scans = [[], [{'name': 'CASSA-1', 'url': 'http://192.168.1.10:5000/',
+                  'version': '0.3.0'}]]
+    answers = ['r', '1']
+    saved = []
+    monkeypatch.setattr(main_mod, '_scan_for_servers', lambda: scans.pop(0))
+    monkeypatch.setattr(builtins, 'input', lambda *a: answers.pop(0))
+    monkeypatch.setattr(main_mod, '_save_last_server', saved.append)
+
+    assert main_mod._discover_or_ask_server() == 'http://192.168.1.10:5000/'
+    assert scans == []
+    assert saved == ['http://192.168.1.10:5000/']
+    out = capsys.readouterr().out
+    assert 'Searching again' in out
