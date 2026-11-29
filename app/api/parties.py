@@ -14,7 +14,9 @@ from app.services.party_service import (
     get_party_settings,
     update_party_setting,
 )
-from app.services.backup_service import list_snapshots, restore_party_db, run_snapshots
+from app.services.backup_service import (
+    export_archive_bytes, list_snapshots, restore_archive_bytes,
+    restore_party_db, run_snapshots)
 from app.database import templates_db
 from app.utils.logger import get_logger
 
@@ -280,6 +282,46 @@ def take_backup():
     except Exception as e:
         logger.error(f"Snapshot failed: {e}")
         return jsonify({'error': str(e)}), 500
+
+
+@parties_bp.route('/backup.zip', methods=['GET'])
+@require_admin
+def export_backup_zip():
+    """One ZIP with every party DB, templates and a manifest (admin)."""
+    import datetime
+    try:
+        data = export_archive_bytes()
+    except Exception as e:
+        logger.error(f"Backup export failed: {e}")
+        return jsonify({'error': f'Backup export failed: {e}'}), 500
+    stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M')
+    return Response(
+        data, mimetype='application/zip',
+        headers={'Content-Disposition':
+                 f'attachment; filename="posziona-backup-{stamp}.zip"'})
+
+
+@parties_bp.route('/backup.zip/restore', methods=['POST'])
+@require_admin
+def restore_backup_zip():
+    """Replace parties/templates from an uploaded backup ZIP (admin)."""
+    upload = request.files.get('file')
+    data = upload.read() if upload else request.get_data()
+    try:
+        result = restore_archive_bytes(data)
+    except (ValueError, RuntimeError) as e:
+        return jsonify({'error': str(e)}), 400
+    except Exception as e:
+        logger.error(f"Backup restore failed: {e}")
+        return jsonify({'error': f'Backup restore failed: {e}'}), 500
+    try:
+        from app.services.auth_service import log_audit_event
+        log_audit_event(request.args.get('db', 'default'), 'backup_restored',
+                        f"Restored {len(result['parties'])} party DB(s)",
+                        session.get('operator_id'))
+    except Exception:
+        pass
+    return jsonify({'message': 'Backup restored', **result})
 
 
 @parties_bp.route('/<db_name>/restore', methods=['POST'])

@@ -435,3 +435,208 @@ def start_backup_scheduler():
             target=_scheduler_loop, name='backup-scheduler', daemon=True
         )
         _scheduler_thread.start()
+
+
+# ============================================================
+# PORTABLE ZIP BACKUP (one file for a new laptop/USB stick)
+# ============================================================
+
+_ARCHIVE_MAX_BYTES = 200 * 1024 * 1024
+
+
+def _party_db_names():
+    if not os.path.isdir(PARTY_DB_DIR):
+        return []
+    return sorted(f[:-3] for f in os.listdir(PARTY_DB_DIR)
+                  if f.endswith('.db') and not f.startswith('.'))
+
+
+def export_archive_bytes():
+    """ZIP with every party DB + templates DB + manifest.
+
+    Uses VACUUM INTO (a consistent copy even while the till is selling),
+    then zips the copies. Raises on a failed copy instead of producing a
+    silently incomplete backup.
+    """
+    import datetime
+    import io
+    import json
+    import tempfile
+    import zipfile
+
+    from app.utils.config import APP_VERSION
+
+    parties = _party_db_names()
+    buf = io.BytesIO()
+    with tempfile.TemporaryDirectory(dir=DATA_DIR, prefix='export-') as tmp:
+        copies = []
+        for name in parties:
+            src = os.path.join(PARTY_DB_DIR, f'{name}.db')
+            dst = os.path.join(tmp, f'{name}.db')
+            _vacuum_into(src, dst)
+            copies.append((name, dst))
+
+        templates_copy = None
+        if os.path.isfile(TEMPLATES_DB):
+            templates_copy = os.path.join(tmp, 'templates.db')
+            _vacuum_into(TEMPLATES_DB, templates_copy)
+
+        manifest = {
+            'app': 'posziona',
+            'version': APP_VERSION,
+            'created_at': datetime.datetime.now(datetime.timezone.utc)
+                                 .replace(microsecond=0).isoformat(),
+            'parties': [name for name, _ in copies],
+            'templates': templates_copy is not None,
+        }
+        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('manifest.json', json.dumps(manifest, indent=2))
+            for name, path in copies:
+                z.write(path, f'parties/{name}.db')
+            if templates_copy:
+                z.write(templates_copy, 'templates.db')
+    return buf.getvalue()
+
+
+def _restore_sidecars(path):
+    for suffix in ('-wal', '-shm', '-journal'):
+        try:
+            os.remove(path + suffix)
+        except FileNotFoundError:
+            pass
+
+
+def restore_archive_bytes(data):
+    """Replace every party DB + templates DB from a backup ZIP.
+
+    Safety: refuses while screens are connected or a party has live
+    connections, snapshots the current state first, validates every DB
+    with quick_check and only then swaps files under the lifecycle lock.
+    Returns {'parties': [...], 'templates': bool}.
+    """
+    import io
+    import json
+    import tempfile
+    import zipfile
+
+    from app.database.connection import (
+        _get_party_db_path, _lifecycle_lock, mark_deleting, open_count,
+        validate_db_name)
+
+    if not data:
+        raise ValueError('Empty backup file')
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise ValueError('That is not a valid backup ZIP')
+
+    infos = {info.filename: info for info in z.infolist()}
+    if 'manifest.json' not in infos:
+        raise ValueError('Backup has no manifest.json')
+    try:
+        manifest = json.loads(z.read('manifest.json').decode('utf-8'))
+    except (ValueError, UnicodeDecodeError):
+        raise ValueError('Backup manifest is not valid JSON')
+    if manifest.get('app') != 'posziona':
+        raise ValueError('That ZIP is not a Posziona backup')
+
+    total = sum(info.file_size for info in infos.values())
+    if total > _ARCHIVE_MAX_BYTES:
+        raise ValueError('Backup is too large to restore')
+
+    party_files = {}
+    has_templates = False
+    for name in infos:
+        if name in ('manifest.json', 'templates.db'):
+            has_templates = has_templates or name == 'templates.db'
+            continue
+        if name.startswith('parties/') and name.endswith('.db'):
+            party_name = name[len('parties/'):-3]
+            validate_db_name(party_name)
+            if party_name in party_files:
+                raise ValueError(f'Duplicate party in backup: {party_name}')
+            party_files[party_name] = name
+        else:
+            raise ValueError(f'Unexpected file in backup: {name}')
+
+    if not party_files and not has_templates:
+        raise ValueError('Backup contains no databases')
+
+    # No screen may be selling while files are swapped. The admin page
+    # itself does not open SSE, so 0 listeners means no POS is connected.
+    from app.utils.events import listener_count
+    if listener_count() > 0:
+        raise RuntimeError(
+            'Close every POS screen before restoring a backup')
+
+    with tempfile.TemporaryDirectory(dir=DATA_DIR, prefix='restore-') as tmp:
+        staged = {}
+        for party_name, member in party_files.items():
+            dst = os.path.join(tmp, f'{party_name}.db')
+            with z.open(member) as src, open(dst, 'wb') as out:
+                shutil.copyfileobj(src, out)
+            conn = sqlite3.connect(dst)
+            try:
+                row = conn.execute('PRAGMA quick_check').fetchone()
+            finally:
+                conn.close()
+            if not row or row[0] != 'ok':
+                raise ValueError(f'Backup database is corrupt: {party_name}')
+            staged[party_name] = dst
+
+        templates_staged = None
+        if has_templates:
+            templates_staged = os.path.join(tmp, 'templates.db')
+            with z.open('templates.db') as src, open(templates_staged, 'wb') as out:
+                shutil.copyfileobj(src, out)
+            conn = sqlite3.connect(templates_staged)
+            try:
+                row = conn.execute('PRAGMA quick_check').fetchone()
+            finally:
+                conn.close()
+            if not row or row[0] != 'ok':
+                raise ValueError('Backup templates database is corrupt')
+
+        targets = {name: _get_party_db_path(name) for name in staged}
+        with _lifecycle_lock:
+            live = [name for name, path in targets.items() if open_count(path) > 0]
+            if live:
+                raise RuntimeError(
+                    'Close the POS screens for these parties first: ' +
+                    ', '.join(live))
+            for path in targets.values():
+                mark_deleting(path, True)
+            try:
+                # Best effort: keep a pre-restore snapshot even if the
+                # caller is about to replace everything.
+                try:
+                    run_snapshots()
+                except Exception as e:
+                    logger.warning(f'Pre-restore snapshot failed: {e}')
+                for name, src in staged.items():
+                    dst = targets[name]
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    tmp_dst = dst + '.restore.tmp'
+                    shutil.copyfile(src, tmp_dst)
+                    _restore_sidecars(dst)
+                    os.replace(tmp_dst, dst)
+                if templates_staged:
+                    try:
+                        conn = sqlite3.connect(TEMPLATES_DB)
+                        conn.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+                        conn.close()
+                    except sqlite3.Error:
+                        pass
+                    tmp_dst = TEMPLATES_DB + '.restore.tmp'
+                    shutil.copyfile(templates_staged, tmp_dst)
+                    _restore_sidecars(TEMPLATES_DB)
+                    os.replace(tmp_dst, TEMPLATES_DB)
+                    from app.services.settings_service import _invalidate_device_cache
+                    _invalidate_device_cache()
+            finally:
+                for path in targets.values():
+                    mark_deleting(path, False)
+
+    logger.info(
+        f"Restored backup: {len(staged)} party DB(s), templates={bool(templates_staged)}")
+    return {'parties': sorted(staged), 'templates': bool(templates_staged)}

@@ -397,6 +397,9 @@
                     <h2 data-i18n="backups">Backups</h2>
                     <div class="section-actions">
                         <button id="snapshot-now-btn" class="btn-primary btn-sm" type="button" data-i18n="snapshot_now">Snapshot now</button>
+                        <a id="export-backup-btn" class="btn-secondary btn-sm" href="#" data-i18n="export_backup">Export backup (.zip)</a>
+                        <button id="restore-backup-btn" class="btn-secondary btn-sm" type="button" data-i18n="restore_backup">Restore from backup…</button>
+                        <input type="file" id="restore-backup-file" accept=".zip,application/zip" class="hidden">
                     </div>
                 </div>
                 <p class="section-help-text hidden" data-i18n="no_snapshots" id="no-snapshots-hint">No snapshots yet — take one before the party starts.</p>

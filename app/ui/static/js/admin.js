@@ -1875,6 +1875,10 @@ document.addEventListener('DOMContentLoaded', function() {
         const tbody = document.querySelector('#backups-table tbody');
         const hint = document.getElementById('no-snapshots-hint');
         const tableWrap = tbody ? tbody.closest('.table-wrap') : null;
+        const exportBtn = document.getElementById('export-backup-btn');
+        if (exportBtn) {
+            exportBtn.href = `${API_BASE}/parties/backup.zip?db=${encodeURIComponent(db)}`;
+        }
         try {
             const snaps = await fetchJSON(`${API_BASE}/parties/backups`);
             tbody.innerHTML = '';
@@ -1925,6 +1929,41 @@ document.addEventListener('DOMContentLoaded', function() {
                 loadBackups();
             } catch (e) {
                 showError(e.message || e);
+            }
+        });
+    }
+
+
+    const restoreBackupBtn = document.getElementById('restore-backup-btn');
+    const restoreBackupFile = document.getElementById('restore-backup-file');
+    if (restoreBackupBtn && restoreBackupFile) {
+        restoreBackupBtn.addEventListener('click', function() {
+            restoreBackupFile.click();
+        });
+        restoreBackupFile.addEventListener('change', async function() {
+            const file = restoreBackupFile.files && restoreBackupFile.files[0];
+            if (!file) return;
+            const ok = await confirmDialog(t('restore_backup'),
+                t('restore_backup_warning'), t('restore'), true);
+            if (!ok) {
+                restoreBackupFile.value = '';
+                return;
+            }
+            const fd = new FormData();
+            fd.append('file', file);
+            try {
+                const r = await fetch(
+                    `${API_BASE}/parties/backup.zip/restore?db=${encodeURIComponent(db)}`,
+                    {method: 'POST', body: fd});
+                const data = await r.json().catch(function() { return {}; });
+                if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+                showSuccess(t('backup_restored'));
+                loadBackups();
+                setTimeout(function() { window.location.reload(); }, 900);
+            } catch (e) {
+                showError(apiErrorMessage(e, t('backup_restore_failed')));
+            } finally {
+                restoreBackupFile.value = '';
             }
         });
     }
