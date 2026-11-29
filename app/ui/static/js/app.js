@@ -185,6 +185,48 @@ function showError(message) {
     showToast(message, 'error');
 }
 
+// Idle logout (setting auto_logout_minutes, 0 = off). A shared till left
+// unattended goes back to the PIN screen; re-initialising replaces the
+// old timer/listeners so changing the setting does not double-log-out.
+var _autoLogoutTimer = null;
+var _idleHandler = null;
+function initAutoLogout(minutes) {
+    minutes = parseInt(minutes, 10) || 0;
+    if (_autoLogoutTimer) {
+        clearTimeout(_autoLogoutTimer);
+        _autoLogoutTimer = null;
+    }
+    if (_idleHandler) {
+        ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'].forEach(
+            function(ev) { document.removeEventListener(ev, _idleHandler); });
+        _idleHandler = null;
+    }
+    if (minutes < 1) return;
+    var ms = minutes * 60000;
+    _idleHandler = function() {
+        if (_autoLogoutTimer) clearTimeout(_autoLogoutTimer);
+        _autoLogoutTimer = setTimeout(async function() {
+            try {
+                await fetch('/api/auth/logout?db=' +
+                    encodeURIComponent(getActiveDb()), {method: 'POST'});
+            } catch (e) {
+                // Still leave the screen: a dead server must not keep the
+                // last operator's session visible.
+            }
+            window.location.href = '/?mode=local';
+        }, ms);
+    };
+    ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'].forEach(
+        function(ev) { document.addEventListener(ev, _idleHandler, {passive: true}); });
+    _idleHandler();
+}
+
+// Map API error codes the operator can fix to plain-language labels.
+function apiErrorMessage(err, fallback) {
+    if (err && err.data && err.data.code === 'weak_pin') return t('weak_pin');
+    return (err && err.message) || fallback;
+}
+
 function showSuccess(message) {
     showToast(message, 'success');
 }

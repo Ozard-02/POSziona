@@ -11,6 +11,7 @@ from app.services.auth_service import (
     authenticate_operator_by_id,
     authenticate_admin,
     is_factory_pin,
+    is_weak_pin,
     log_audit_event,
     get_all_operators,
     get_operator_roster,
@@ -255,6 +256,9 @@ def create_operator():
 
     if not name or not pin or not pin.isdigit() or len(pin) != 4:
         return jsonify({'error': 'Valid name and 4-digit PIN are required'}), 400
+    if is_weak_pin(pin):
+        return jsonify({'error': 'Choose a less obvious PIN',
+                        'code': 'weak_pin'}), 400
 
     try:
         _create_operator(db, name, pin, role)
@@ -276,6 +280,9 @@ def reset_pin(operator_id):
 
     if not new_pin or not new_pin.isdigit() or len(new_pin) != 4:
         return jsonify({'error': 'Valid 4-digit PIN is required'}), 400
+    if is_weak_pin(new_pin):
+        return jsonify({'error': 'Choose a less obvious PIN',
+                        'code': 'weak_pin'}), 400
 
     try:
         _update_operator_pin(db, operator_id, new_pin)

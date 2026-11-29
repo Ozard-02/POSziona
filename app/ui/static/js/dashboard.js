@@ -43,6 +43,7 @@ document.addEventListener('DOMContentLoaded', function() {
             console.error('Failed to load settings:', e);
             AppState.settings = {};
         }
+        initAutoLogout(AppState.settings.auto_logout_minutes);
         translatePage();
     }
 

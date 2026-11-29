@@ -71,6 +71,18 @@ def is_factory_pin(pin):
     return any(hmac.compare_digest(pin, factory) for factory in _FACTORY_PINS)
 
 
+_WEAK_PINS = frozenset(
+    ['%s%s%s%s' % (d, d, d, d) for d in '0123456789'] +
+    ['1234', '4321', '1212', '2121']
+)
+
+
+def is_weak_pin(pin):
+    """Trivial PINs are rejected when setting a new one (not at login:
+    existing factory PINs must still work until the operator changes it)."""
+    return pin in _WEAK_PINS
+
+
 # ============================================================
 # OPERATOR AUTHENTICATION
 # ============================================================

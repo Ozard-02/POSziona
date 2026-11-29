@@ -148,6 +148,32 @@ def test_factory_pin_flag(clean_db, client):
     assert r.get_json()['must_change_pin'] is False
 
 
+def test_weak_pins_are_rejected_when_setting(clean_db, client):
+    """A 4-digit all-same or 1234/4321 PIN is refused for new/changed PINs.
+
+    Existing factory PINs still log in (so the guided change can run), but
+    they cannot be chosen again for an operator.
+    """
+    db_name = clean_db
+    assert client.post(f'/api/auth/login/admin?db={db_name}',
+                       json={'pin': '0000'}).status_code == 200
+
+    r = client.post(f'/api/auth/operators?db={db_name}',
+                    json={'name': 'Mario', 'pin': '1111'})
+    assert r.status_code == 400
+    assert r.get_json()['code'] == 'weak_pin'
+
+    r = client.post(f'/api/auth/operators/1/reset-pin?db={db_name}',
+                    json={'pin': '1234'})
+    assert r.status_code == 400
+    assert r.get_json()['code'] == 'weak_pin'
+
+    # A normal PIN still works.
+    r = client.post(f'/api/auth/operators/1/reset-pin?db={db_name}',
+                    json={'pin': '2468'})
+    assert r.status_code == 200
+
+
 def test_json_error_responses(client):
     # Malformed JSON body → JSON 400, not an HTML page
     r = client.post('/api/auth/login?db=default', data='{broken',

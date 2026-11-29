@@ -178,6 +178,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // Operator language preference wins over the party default.
         var prefLang = loadPrefs().lang;
         if (prefLang) AppState.settings.language = prefLang;
+        initAutoLogout(AppState.settings.auto_logout_minutes);
         translatePage();
     }
 

@@ -130,7 +130,7 @@ def test_admin_login_accepts_the_operator_id_too(clean_db, client):
 @pytest.mark.parametrize('name', ['Mario', 'mario', 'MARIO'])
 def test_operator_names_are_unique_case_insensitively(clean_db, client, name):
     """Two 'Mario' would make the picker and the audit trail ambiguous."""
-    create_operator(clean_db, 'Mario', '1111')
+    create_operator(clean_db, 'Mario', '2468')
     with pytest.raises(ValueError):
         create_operator(clean_db, name, '2222')
 
@@ -139,9 +139,9 @@ def test_duplicate_name_is_a_400_on_the_api(clean_db, client):
     assert client.post(f'/api/auth/login/admin?db={clean_db}',
                        json={'pin': '0000'}).status_code == 200
     r = client.post(f'/api/auth/operators?db={clean_db}',
-                    json={'name': 'Mario', 'pin': '1111'})
+                    json={'name': 'Mario', 'pin': '2468'})
     assert r.status_code == 201
     r = client.post(f'/api/auth/operators?db={clean_db}',
-                    json={'name': 'mario', 'pin': '2222'})
+                    json={'name': 'mario', 'pin': '9753'})
     assert r.status_code == 400
     assert 'already exists' in r.get_json()['error']

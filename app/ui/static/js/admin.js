@@ -837,7 +837,7 @@ document.addEventListener('DOMContentLoaded', function() {
             });
             loadOperators();
         } catch (e) {
-            showError(t('reset_pin_failed'));
+            showError(apiErrorMessage(e, t('reset_pin_failed')));
         }
     }
     
@@ -1369,7 +1369,7 @@ document.addEventListener('DOMContentLoaded', function() {
             });
             loadOperators();
         } catch (e) {
-            showError(e.message || String(e));
+            showError(apiErrorMessage(e, t('create_operator_failed')));
         }
     });
     
@@ -2040,10 +2040,12 @@ document.addEventListener('DOMContentLoaded', function() {
     async function initSettings() {
         try {
             AppState.settings = await fetchJSON(`${API_BASE}/settings/?db=${db}`);
+            initAutoLogout(AppState.settings.auto_logout_minutes);
             translatePage();
         } catch (e) {
             console.error('Settings load failed:', e);
             AppState.settings = {};
+            initAutoLogout(0);
             translatePage();
         }
     }

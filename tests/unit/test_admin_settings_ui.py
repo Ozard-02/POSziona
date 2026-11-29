@@ -42,13 +42,13 @@ def test_settings_groups_follow_the_real_scope(client):
 def test_settings_ui_has_no_dead_knobs(client):
     """Only settings something actually consumes are exposed (I1).
 
-    tax_rate and auto_logout_minutes exist in DEFAULT_SETTINGS but no
-    code reads them: shipping them as knobs would silently do nothing.
+    tax_rate is fiscal-only and nothing reads it, so it stays out.
+    auto_logout_minutes is now wired to initAutoLogout() and must be
+    editable; snapshot retention is consumed by the backup scheduler.
     """
     html = _html(client)
     assert 'name="tax_rate"' not in html
-    assert 'name="auto_logout_minutes"' not in html
-    # Snapshot retention IS consumed (backup scheduler): must be editable
+    assert 'name="auto_logout_minutes"' in html
     assert 'name="snapshot_keep_count"' in html
 
 
