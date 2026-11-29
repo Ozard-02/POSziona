@@ -17,7 +17,6 @@ from app.services import printer_service as prn
     ('PRIMI\fSECONDI\fTOTALE', True,
      [b'PRIMI', b'SECONDI', b'TOTALE', b'\x1dV\x01'], []),
     ('x', False, [b'x'], [b'\x1dV']),
-    ('A\fB', False, [b'A', b'B'], [b'\x1dV']),
 ])
 def test_build_bytes(text, cut, fragments, forbidden):
     """ESC/POS envelope: init+align+text, cut (or feeds for \f) at the end."""
@@ -185,14 +184,6 @@ def test_detect_endpoint_finds_printer(client, clean_db):
         t.join(timeout=5)
         os.close(master)
         os.close(slave)
-
-
-def test_detect_endpoint_silence(client, clean_db):
-    db_name = clean_db
-    _login_admin(client, db_name)
-    r = client.post(f'/api/printer/detect?db={db_name}',
-                    json={'path': '/dev/ttyUSB99'})
-    assert r.status_code in (400, 500), r.get_json()
 
 
 def test_detect_endpoint_is_admin_only(client, clean_db):

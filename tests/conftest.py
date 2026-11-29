@@ -32,6 +32,29 @@ from app.database.schema import PARTY_SCHEMA, TEMPLATES_SCHEMA
 
 TEST_PARTY_NAME = 'test_party'
 
+# One seeded DB is created per session and copied per test. Building the
+# schema + two PBKDF2 hashes on every clean_db cost ~0.2s x ~100 tests.
+_party_template_path = None
+_templates_schema_ready = False
+
+
+def _party_template():
+    global _party_template_path
+    if _party_template_path is None:
+        path = os.path.join(os.path.dirname(PARTY_DB_DIR),
+                            '_party_template.db')
+        conn = sqlite3.connect(path)
+        conn.executescript(PARTY_SCHEMA)
+        conn.execute('PRAGMA journal_mode=WAL')
+        conn.commit()
+        conn.close()
+        _init_default_operators(path)
+        conn = sqlite3.connect(path)
+        conn.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+        conn.close()
+        _party_template_path = path
+    return _party_template_path
+
 
 @pytest.fixture
 def app():
@@ -61,19 +84,10 @@ def clean_db():
     _cleanup_test_db()
     _cleanup_test_templates()
     
-    # Create test DB with schema
-    schema = PARTY_SCHEMA
+    # Copy the once-per-session seeded DB (schema + default operators).
     db_full_path = os.path.join(PARTY_DB_DIR, f"{TEST_PARTY_NAME}.db")
     os.makedirs(PARTY_DB_DIR, exist_ok=True)
-    
-    conn = sqlite3.connect(db_full_path)
-    conn.executescript(schema)
-    conn.execute('PRAGMA journal_mode=WAL')
-    conn.commit()
-    conn.close()
-    
-    # Initialize default operators
-    _init_default_operators(db_full_path)
+    shutil.copyfile(_party_template(), db_full_path)
     
     yield TEST_PARTY_NAME
     
@@ -93,16 +107,20 @@ def _cleanup_test_db():
 
 def _cleanup_test_templates():
     """Remove all templates from the shared templates database.
-    
+
     This ensures tests that create templates with fixed names
     don't fail due to UNIQUE constraint violations from previous runs.
     Also clears device-level settings (global across parties).
     """
+    global _templates_schema_ready
     if os.path.exists(TEMPLATES_DB):
         conn = sqlite3.connect(TEMPLATES_DB)
         try:
-            # Ensure all template tables exist (in case DB was created before schema update)
-            conn.executescript(TEMPLATES_SCHEMA)
+            # The schema is idempotent but expensive to re-apply on every
+            # test; create it once per session.
+            if not _templates_schema_ready:
+                conn.executescript(TEMPLATES_SCHEMA)
+                _templates_schema_ready = True
             conn.execute('DELETE FROM templates')
             conn.execute('DELETE FROM template_sections')
             conn.execute('DELETE FROM template_subsections')

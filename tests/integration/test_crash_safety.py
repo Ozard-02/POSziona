@@ -59,7 +59,7 @@ def test_checkpoint_all_truncates_wal():
         cwd=REPO_ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     try:
-        time.sleep(4.0)  # imports + one committed write, then idle with -wal
+        time.sleep(2.5)  # imports + one committed write, then idle with -wal
         proc.send_signal(signal.SIGKILL)
         proc.wait(timeout=30)
     finally:
@@ -165,7 +165,7 @@ def test_kill9_mid_checkout_recovers_cleanly():
         cwd=REPO_ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     try:
-        time.sleep(2.0)  # let it complete many checkouts (likely mid-one at kill)
+        time.sleep(1.5)  # let it complete many checkouts (likely mid-one at kill)
         proc.send_signal(signal.SIGKILL)
         proc.wait(timeout=30)
     finally:

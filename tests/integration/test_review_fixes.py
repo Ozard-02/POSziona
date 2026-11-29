@@ -36,35 +36,27 @@ def _product(client, db, price=10.0, stock=None):
     return r.get_json()['id']
 
 
-# ---- settings are admin-only ------------------------------------------
+# ---- settings and reports are admin-only -------------------------------
 
-@pytest.mark.parametrize('url, body', [
-    ('/api/settings/?db=test_party', {'printer_path': '/tmp/evil'}),
-    ('/api/settings/default-payment?db=test_party', {'method': 'card'}),
-    ('/api/parties/test_party/settings', {'receipt_header': 'x'}),
-])
-def test_settings_writes_need_admin(clean_db, client, url, body):
-    assert client.post(url, json=body).status_code == 403
-    # A plain operator is not enough either
+def test_settings_and_reports_need_admin(clean_db, client):
+    cases = [
+        ('POST', '/api/settings/?db=test_party', {'printer_path': '/tmp/evil'}, 200),
+        ('POST', '/api/settings/default-payment?db=test_party', {'method': 'card'}, 200),
+        ('POST', '/api/parties/test_party/settings', {'receipt_header': 'x'}, 200),
+        ('GET', '/api/orders/report/summary?db=test_party', None, 200),
+        ('GET', '/api/orders/report/items?db=test_party', None, 200),
+        ('GET', '/api/orders/report/export-csv?db=test_party', None, 200),
+        ('GET', '/api/orders/recent?db=test_party', None, 200),
+        ('GET', '/api/orders/1?db=test_party', None, 404),
+    ]
+    for method, url, body, admin_code in cases:
+        assert client.open(url, method=method, json=body).status_code == 403
     client.post('/api/auth/login?db=test_party', json={'pin': '1234'})
-    assert client.post(url, json=body).status_code == 403
+    for method, url, body, admin_code in cases:
+        assert client.open(url, method=method, json=body).status_code == 403
     _admin(client, 'test_party')
-    assert client.post(url, json=body).status_code == 200
-
-
-@pytest.mark.parametrize('url', [
-    '/api/orders/report/summary?db=test_party',
-    '/api/orders/report/items?db=test_party',
-    '/api/orders/report/export-csv?db=test_party',
-    '/api/orders/recent?db=test_party',
-    '/api/orders/1?db=test_party',
-])
-def test_sales_reports_need_admin(clean_db, client, url):
-    assert client.get(url).status_code == 403
-    client.post('/api/auth/login?db=test_party', json={'pin': '1234'})
-    assert client.get(url).status_code == 403
-    _admin(client, 'test_party')
-    assert client.get(url).status_code in (200, 404)  # 404: no order 1 yet
+    for method, url, body, admin_code in cases:
+        assert client.open(url, method=method, json=body).status_code == admin_code
 
 
 def test_log_receipt_needs_login(clean_db, client):

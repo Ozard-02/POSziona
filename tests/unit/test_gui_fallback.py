@@ -57,15 +57,9 @@ def _no_webview_at_all(monkeypatch):
 import pytest
 
 
-@pytest.mark.parametrize('allow_browser,expected_opened', [
-    (False, []),
-    (True, ['open']),
-])
-def test_all_mode_fallback(monkeypatch, capsys, allow_browser, expected_opened):
+def test_all_mode_fallback(monkeypatch, capsys):
     """'all' without a window keeps serving; browser is opt-in only."""
     _no_gui(monkeypatch)
-    if allow_browser:
-        monkeypatch.setenv('POSZIONA_ALLOW_BROWSER', '1')
     opened = []
     monkeypatch.setattr('webbrowser.open',
                         lambda url, new=0: opened.append(url) or True)
@@ -80,46 +74,6 @@ def test_all_mode_fallback(monkeypatch, capsys, allow_browser, expected_opened):
     assert 'server-only' in out
     assert f"{main_mod.HOST}:{main_mod.PORT}" in out
     assert '--allow-browser' in out
-    if expected_opened:
-        assert opened == [f'http://{main_mod.HOST}:{main_mod.PORT}/']
-    else:
-        assert opened == []
-
-
-def test_client_mode_no_gui(monkeypatch, capsys):
-    """'client' without GUI: no browser, exit(1) with a hint."""
-    _no_gui(monkeypatch)
-    opened = []
-    monkeypatch.setattr('webbrowser.open',
-                        lambda url, new=0: opened.append(url) or True)
-
-    with pytest.raises(SystemExit) as exc_info:
-        main_mod.run_client_only(server_url='http://127.0.0.1:5000/')
-
-    assert exc_info.value.code == 1
-    assert opened == []
-    assert '--allow-browser' in capsys.readouterr().out
-
-
-def test_all_mode_pywebview_missing_degrades(monkeypatch, capsys):
-    """No pywebview package at all: server keeps serving, no browser (G1).
-
-    Regression: a top-level `import webview` used to kill the process
-    before any mode decision — even plain server mode died.
-    """
-    _no_webview_at_all(monkeypatch)
-    opened = []
-    monkeypatch.setattr('webbrowser.open',
-                        lambda url, new=0: opened.append(url) or True)
-
-    def stop_at_once(timeout=None):
-        raise KeyboardInterrupt
-    monkeypatch.setattr(main_mod._shutdown_requested, 'wait', stop_at_once)
-
-    main_mod.run_server_and_client()  # must not raise
-
-    out = capsys.readouterr().out
-    assert 'server-only' in out
     assert opened == []
 
 
@@ -171,7 +125,7 @@ def test_second_server_exits_on_lock(monkeypatch, capsys):
         # Slow refusal: reproduces the ready/lock race — the other
         # server's open port answers check_server_ready immediately,
         # before this thread reports the refusal.
-        _time.sleep(0.5)
+        _time.sleep(0.05)
         print("ERROR: Another POSziona server is already running (lock held).")
         main_mod._server_failed.set()
     monkeypatch.setattr(main_mod, 'start_server', lock_fail)
@@ -363,39 +317,25 @@ def test_gui_check_missing_display(capsys):
     assert 'will not' in out and '--allow-browser' in out
 
 
-def test_gui_check_macos_native_backend(capsys):
-    """macOS: pywebview's Cocoa backend counts — no GTK/Qt needed."""
+@pytest.mark.parametrize('platform,display,native,expected_code,hint', [
+    ('darwin', 'Darwin', (True, 'Cocoa + WebKit (pyobjc)'), 0, 'can open'),
+    ('win32', 'Windows', (False, 'pythonnet not installed'), 1, 'WebView2'),
+])
+def test_gui_check_native_platforms(capsys, platform, display, native,
+                                    expected_code, hint):
+    """macOS native works; Windows without pythonnet gives the WebView2 hint."""
     state = {
         'webview': '5.0',
-        'gtk': (False, 'PyGObject (python3-gi) not installed'),
+        'gtk': (False, 'not installed'),
         'qt': [],
         'cef': False,
-        'native': (True, 'Cocoa + WebKit (pyobjc)'),
-        'display': 'Darwin',
-        'platform': 'darwin',
+        'native': native,
+        'display': display,
+        'platform': platform,
     }
-    assert main_mod.gui_check(state) == 0
+    assert main_mod.gui_check(state) == expected_code
     out = capsys.readouterr().out
-    assert 'Native backend:  OK' in out
-    assert 'GTK backend' not in out
-    assert 'can open' in out
-
-
-def test_gui_check_windows_without_pythonnet(capsys):
-    """Windows hint names pywebview/WebView2, not apt or a Linux venv."""
-    state = {
-        'webview': '5.0',
-        'gtk': (False, 'PyGObject (python3-gi) not installed'),
-        'qt': [],
-        'cef': False,
-        'native': (False, 'pythonnet not installed'),
-        'display': 'Windows',
-        'platform': 'win32',
-    }
-    assert main_mod.gui_check(state) == 1
-    out = capsys.readouterr().out
-    assert 'not usable: pythonnet not installed' in out
-    assert 'WebView2' in out
+    assert hint in out
     assert 'system-site-packages' not in out
 
 

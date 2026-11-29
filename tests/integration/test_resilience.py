@@ -42,38 +42,17 @@ def test_excessive_discount_clamps_total_to_zero(clean_db, client, dtype, value)
     assert resp.get_json()['total'] == 0.0
 
 
-@pytest.mark.parametrize('quantity', ['abc', -5, 0])
-def test_cart_add_rejects_bad_quantity(clean_db, client, quantity):
-    """Non-integer or < 1 quantities on add return 400, not 500."""
+@pytest.mark.parametrize('endpoint', ['add', 'update'])
+def test_cart_quantity_validation(clean_db, client, endpoint):
+    """Non-integer or < 1 quantities return 400 on add and update."""
     db = clean_db
     _seed_product(client, db)
-
-    resp = client.post(f'/api/cart/add?db={db}',
-                       json={'product_id': 1, 'quantity': quantity})
-    assert resp.status_code == 400
-    assert 'quantity' in resp.get_json()['error'].lower()
-
-
-def test_cart_add_null_body(clean_db, client):
-    """A null JSON body must return 400, not crash."""
-    db = clean_db
-    client.post(f'/api/auth/login/admin?db={db}', json={'pin': '0000'})
-
-    resp = client.post(f'/api/cart/add?db={db}', data='null',
-                       content_type='application/json')
-    assert resp.status_code == 400
-
-
-@pytest.mark.parametrize('quantity', ['not_a_number', 0, -2])
-def test_cart_update_rejects_bad_quantity(clean_db, client, quantity):
-    """Non-integer or < 1 quantities on update return 400."""
-    db = clean_db
-    _seed_product(client, db)
-    client.post(f'/api/cart/add?db={db}', json={'product_id': 1, 'quantity': 1})
-
-    resp = client.post(f'/api/cart/update?db={db}',
-                       json={'product_id': 1, 'quantity': quantity})
-    assert resp.status_code == 400
+    if endpoint == 'update':
+        client.post(f'/api/cart/add?db={db}', json={'product_id': 1, 'quantity': 1})
+    for quantity in ('abc', -5, 0):
+        resp = client.post(f'/api/cart/{endpoint}?db={db}',
+                           json={'product_id': 1, 'quantity': quantity})
+        assert resp.status_code == 400, (endpoint, quantity)
 
 
 @pytest.mark.parametrize('dtype,value', [('percentage', 'abc'), ('fixed', -5)])
@@ -88,26 +67,25 @@ def test_discount_rejects_bad_value(clean_db, client, dtype, value):
     assert resp.status_code == 400
 
 
-@pytest.mark.parametrize('via', ['create', 'create_string', 'edit', 'bulk'])
-def test_product_price_validation(clean_db, client, via):
+def test_product_price_validation(clean_db, client):
     """Negative or non-numeric prices are rejected on every write path."""
     db = clean_db
     _seed_product(client, db)
-
-    if via == 'create':
-        resp = client.post(f'/api/products/products?db={db}', json={
-            'name': 'Bad', 'price': -5.00, 'section_id': 1, 'subsection_id': 1})
-    elif via == 'create_string':
-        resp = client.post(f'/api/products/products?db={db}', json={
+    calls = [
+        ('create', lambda: client.post(f'/api/products/products?db={db}', json={
+            'name': 'Bad', 'price': -5.00, 'section_id': 1, 'subsection_id': 1})),
+        ('create_string', lambda: client.post(f'/api/products/products?db={db}', json={
             'name': 'Bad', 'price': 'not_a_price',
-            'section_id': 1, 'subsection_id': 1})
-    elif via == 'edit':
-        resp = client.put(f'/api/products/products/1?db={db}', json={'price': -10})
-    else:
-        resp = client.post(f'/api/products/products/bulk?db={db}', json={
-            'product_ids': [1], 'updates': {'price': -5}})
-    assert resp.status_code == 400
-    assert 'price' in resp.get_json()['error'].lower()
+            'section_id': 1, 'subsection_id': 1})),
+        ('edit', lambda: client.put(f'/api/products/products/1?db={db}',
+                                    json={'price': -10})),
+        ('bulk', lambda: client.post(f'/api/products/products/bulk?db={db}', json={
+            'product_ids': [1], 'updates': {'price': -5}})),
+    ]
+    for label, call in calls:
+        resp = call()
+        assert resp.status_code == 400, label
+        assert 'price' in resp.get_json()['error'].lower(), label
 
 
 def test_checkout_empty_cart(clean_db, client):
@@ -118,18 +96,18 @@ def test_checkout_empty_cart(clean_db, client):
     assert _checkout(client, db).status_code == 400
 
 
-@pytest.mark.parametrize('method,url,body', [
-    ('POST', '/api/cart/add?db={db}', {'product_id': 999, 'quantity': 1}),
-    ('DELETE', '/api/products/products/999?db={db}', None),
-    ('GET', '/api/products/sections/999?db={db}', None),
-])
-def test_unknown_ids_return_404(clean_db, client, method, url, body):
+def test_unknown_ids_return_404(clean_db, client):
     """Unknown product/section ids are 404 on every endpoint (never 500)."""
     db = clean_db
     client.post(f'/api/auth/login/admin?db={db}', json={'pin': '0000'})
-
-    resp = client.open(url.format(db=db), method=method, json=body)
-    assert resp.status_code == 404
+    calls = [
+        ('POST', f'/api/cart/add?db={db}', {'product_id': 999, 'quantity': 1}),
+        ('DELETE', f'/api/products/products/999?db={db}', None),
+        ('GET', f'/api/products/sections/999?db={db}', None),
+    ]
+    for method, url, body in calls:
+        resp = client.open(url, method=method, json=body)
+        assert resp.status_code == 404, (method, url)
 
 
 def test_cart_update_missing_item_is_noop(clean_db, client):
@@ -160,31 +138,28 @@ def test_discount_on_empty_cart(clean_db, client):
     assert resp.get_json()['total'] == 0.0
 
 
-@pytest.mark.parametrize('tendered', [5.00, -5])
-def test_checkout_rejects_bad_tender(clean_db, client, tendered):
+def test_checkout_rejects_bad_tender(clean_db, client):
     """Under-tendered or negative cash amounts are rejected (no negative change)."""
     db = clean_db
     _seed_product(client, db, price=10.00)
     client.post(f'/api/cart/add?db={db}', json={'product_id': 1, 'quantity': 1})
+    for tendered in (5.00, -5):
+        assert _checkout(client, db, tendered=tendered).status_code == 400
 
-    resp = _checkout(client, db, tendered=tendered)
-    assert resp.status_code == 400
 
-
-@pytest.mark.parametrize('body', [
-    {'name': '', 'price': 5.00, 'section_id': 1, 'subsection_id': 1},
-    {'name': 'Test Product', 'section_id': 1, 'subsection_id': 1},
-])
-def test_create_product_missing_fields(clean_db, client, body):
+def test_create_product_missing_fields(clean_db, client):
     """Products without a name or without a price are rejected."""
     db = clean_db
     client.post(f'/api/auth/login/admin?db={db}', json={'pin': '0000'})
     client.post(f'/api/products/sections?db={db}', json={'name': 'Drinks'})
     client.post(f'/api/products/subsections?db={db}',
                 json={'section_id': 1, 'name': 'Coffee'})
-
-    resp = client.post(f'/api/products/products?db={db}', json=body)
-    assert resp.status_code == 400
+    for body in (
+        {'name': '', 'price': 5.00, 'section_id': 1, 'subsection_id': 1},
+        {'name': 'Test Product', 'section_id': 1, 'subsection_id': 1},
+    ):
+        assert client.post(f'/api/products/products?db={db}',
+                           json=body).status_code == 400
 
 
 def test_create_product_price_zero(clean_db, client):
