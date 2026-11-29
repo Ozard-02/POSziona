@@ -3,6 +3,64 @@
 All notable changes to Posziona. Versions follow `vMAJOR.MINOR.PATCH`
 tags; the app version is shown in the login status line and `/api/status`.
 
+## v0.4.0 — 2026-11-29
+
+Second release of the day: the connection, money, onboarding and backup
+work that follows the business roadmap. Existing data is migrated
+automatically (`orders.status` is added with default `completed`); no
+manual step is needed.
+
+### Added
+- **First-run setup**: on a fresh install the login page asks for the
+  party name, admin PIN, operator and optional template instead of
+  silently creating `default`. Custom PINs are set immediately and weak
+  PINs are refused.
+- **QR pairing**: Admin → Connect devices shows the LAN URL, a QR code and
+  a Copy-link button (clipboard API with a plain-HTTP fallback). Scan from
+  a phone/tablet — no typing, no app.
+- **Refunds**: a paid sale can be refunded with a reason. The receipt,
+  payment and audit row stay in history, stock returns once and every
+  total/payment split/cash expectation excludes the refunded sale.
+- **Activity log**: Admin → Activity shows logins, voids, refunds, tab
+  settlements, cash counts, PIN resets and restores, with action/date
+  filters and CSV export.
+- **Z report** from Reports: summary, payment split, items sold and the
+  latest cash count; prints on the configured thermal printer or browser.
+- **Portable backup**: one ZIP with every party DB, templates and a
+  manifest (Export backup). Restore validates the archive, refuses while
+  a screen is connected, snapshots the current state and swaps files
+  atomically.
+- **Diagnostics** in Admin → Settings → System: version, data directory,
+  free disk, party/snapshot counts, connected screens, writability.
+- **Idle auto-logout** (`auto_logout_minutes`, editable in Admin).
+- **Client last-server memory** (`~/.posziona/client.json`): `--mode client`
+  tries the last reachable till first and accepts `r` to rescan.
+
+### Fixed
+- Card/wallet sales and cash API sales without `tendered` wrote no payment
+  row, so the payment report, Z report and expected-cash total were short.
+  Every non-tab sale now records its payment.
+- Voiding a sale requires a reason, and a refunded order can be neither
+  refunded nor voided twice.
+- A fresh install could leave an empty `templates.db`; Admin → Templates
+  answered 500 ("no such table"). The schema is now repaired on open.
+- Weak PINs (`0000`, all-same digits, `1234`/`4321`) are rejected when
+  creating or resetting a PIN; factory PINs still log in so the guided
+  change can run.
+- `Admin → Backups` exports and restores the same data the snapshots
+  cover; restore refuses to run while POS screens are connected.
+- Admin setup dialog labels and the CSV import help are translated (en/it).
+
+### Changed
+- Voids and refunds are distinct: Void deletes a mistaken sale; Refund
+  keeps the receipt in history.
+- QR dependency: `segno>=1.6` (pure Python, no Pillow); included in the
+  Linux/Windows builds.
+
+### Tests
+- 349 tests green (343 at the start of this batch); first-run, QR, audit,
+  refunds, backup ZIP, diagnostics, weak PIN and auto-logout are covered.
+
 ## v0.3.0 — 2026-11-29
 
 The first release since v0.2.1. It collects the UI redesign, the login and
