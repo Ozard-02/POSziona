@@ -47,6 +47,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 case 'settings': loadSettings(); break;
                 case 'tags': loadTags(); break;
                 case 'sections': loadSections(); break;
+                case 'audit': loadAudit(); break;
                 case 'backups': loadBackups(); break;
             }
         });
@@ -2021,6 +2022,62 @@ document.addEventListener('DOMContentLoaded', function() {
             console.error('Failed to save section order:', e);
         }
     }
+
+
+    // === Activity / audit trail ===
+    function auditQuery() {
+        const params = new URLSearchParams({db: db, limit: '200'});
+        const action = document.getElementById('audit-action-filter').value;
+        const date = document.getElementById('audit-date-filter').value;
+        if (action) params.set('action', action);
+        if (date) params.set('date', date);
+        return params;
+    }
+
+    function formatAuditTime(ts) {
+        const d = new Date(String(ts).replace(' ', 'T') + 'Z');
+        return isNaN(d.getTime()) ? ts : d.toLocaleString();
+    }
+
+    async function loadAudit() {
+        const params = auditQuery();
+        const exportBtn = document.getElementById('audit-export-btn');
+        if (exportBtn) exportBtn.href = `${API_BASE}/audit/export?${params}`;
+        const tbody = document.getElementById('audit-tbody');
+        if (!tbody) return;
+        try {
+            const rows = await fetchJSON(`${API_BASE}/audit/?${params}`);
+            tbody.innerHTML = '';
+            if (!rows.length) {
+                const tr = tbody.insertRow();
+                const td = tr.insertCell(0);
+                td.colSpan = 4;
+                td.className = 'muted-text';
+                td.textContent = t('no_activity');
+                return;
+            }
+            rows.forEach(row => {
+                const tr = tbody.insertRow();
+                tr.insertCell(0).textContent = formatAuditTime(row.timestamp);
+                tr.insertCell(1).textContent = row.operator_name || '—';
+                const actionCell = tr.insertCell(2);
+                const badge = document.createElement('span');
+                badge.className = 'audit-action';
+                badge.textContent = row.action;
+                actionCell.appendChild(badge);
+                tr.insertCell(3).textContent = row.details || '';
+            });
+        } catch (e) {
+            showError(t('activity_failed') + ': ' + (e.message || e));
+        }
+    }
+
+    const auditRefresh = document.getElementById('audit-refresh-btn');
+    if (auditRefresh) auditRefresh.addEventListener('click', loadAudit);
+    const auditAction = document.getElementById('audit-action-filter');
+    if (auditAction) auditAction.addEventListener('change', loadAudit);
+    const auditDate = document.getElementById('audit-date-filter');
+    if (auditDate) auditDate.addEventListener('change', loadAudit);
 
     // === Init ===
     initSettings();

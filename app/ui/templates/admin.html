@@ -30,6 +30,7 @@
                     <li><a href="#" data-section="settings" data-i18n="settings">Settings</a></li>
                     <li><a href="#" data-section="tags" data-i18n="tags">Tags</a></li>
                     <li><a href="#" data-section="sections" data-i18n="sections">Sections</a></li>
+                    <li><a href="#" data-section="audit" data-i18n="activity">Activity</a></li>
                     <li><a href="#" data-section="backups" data-i18n="backups">Backups</a></li>
                 </ul>
             </nav>
@@ -406,6 +407,50 @@
                             <th data-i18n="actions_col">Actions</th>
                         </tr></thead>
                         <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Activity / audit trail -->
+            <div id="admin-audit" class="admin-section">
+                <div class="section-header">
+                    <h2 data-i18n="activity">Activity</h2>
+                    <div class="section-actions">
+                        <button id="audit-refresh-btn" class="btn-secondary btn-sm" type="button" data-i18n="refresh">Refresh</button>
+                        <a id="audit-export-btn" class="btn-secondary btn-sm" href="#" data-i18n="export_csv">Export CSV</a>
+                    </div>
+                </div>
+                <div class="toolbar">
+                    <div class="field">
+                        <label for="audit-action-filter" data-i18n="action_col">Action</label>
+                        <select id="audit-action-filter">
+                            <option value="" data-i18n="all">All</option>
+                            <option value="operator_login">operator_login</option>
+                            <option value="admin_login">admin_login</option>
+                            <option value="operator_logout">operator_logout</option>
+                            <option value="operator_created">operator_created</option>
+                            <option value="pin_reset">pin_reset</option>
+                            <option value="order_voided">order_voided</option>
+                            <option value="tab_settled">tab_settled</option>
+                            <option value="cash_count">cash_count</option>
+                            <option value="discount_applied">discount_applied</option>
+                            <option value="party_restored">party_restored</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="audit-date-filter" data-i18n="date">Date</label>
+                        <input type="date" id="audit-date-filter">
+                    </div>
+                </div>
+                <div class="table-wrap">
+                    <table class="data-table" id="audit-table">
+                        <thead><tr>
+                            <th data-i18n="time_col">Time</th>
+                            <th data-i18n="operator_col">Operator</th>
+                            <th data-i18n="action_col">Action</th>
+                            <th data-i18n="details_col">Details</th>
+                        </tr></thead>
+                        <tbody id="audit-tbody"></tbody>
                     </table>
                 </div>
             </div>

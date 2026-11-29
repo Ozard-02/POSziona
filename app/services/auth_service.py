@@ -237,3 +237,41 @@ def log_audit_event(db_name, action, details, operator_id=None):
             (action, details, operator_id)
         )
         conn.commit()
+
+
+def list_audit_events(db_name, limit=200, action=None, date=None):
+    """Newest-first audit trail, joined with the operator name.
+
+    `action` is an exact event name; `date` is a YYYY-MM-DD prefix match on
+    the timestamp. Limit is clamped so a LAN caller cannot pull the whole
+    table in one request.
+    """
+    try:
+        limit = int(limit)
+    except (TypeError, ValueError):
+        limit = 200
+    limit = max(1, min(limit, 1000))
+
+    clauses = []
+    params = []
+    if action:
+        clauses.append('a.action = ?')
+        params.append(action)
+    if date:
+        clauses.append('substr(a.timestamp, 1, 10) = ?')
+        params.append(date)
+    where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
+    params.append(limit)
+
+    with PartyDatabase(db_name) as conn:
+        rows = conn.execute(
+            f"""SELECT a.id, a.timestamp, a.action, a.details,
+                       a.operator_id, COALESCE(o.name, '') AS operator_name
+                FROM audit_log a
+                LEFT JOIN operators o ON o.id = a.operator_id
+                {where}
+                ORDER BY a.id DESC
+                LIMIT ?""",
+            params
+        ).fetchall()
+        return [dict(row) for row in rows]

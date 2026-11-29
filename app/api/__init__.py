@@ -18,6 +18,7 @@ from app.api.parties import parties_bp
 from app.api.auth import auth_bp
 from app.api.settings import settings_bp
 from app.api.printer import printer_bp
+from app.api.audit import audit_bp
 
 # Register sub-blueprints under their namespaces
 api_bp.register_blueprint(products_bp, url_prefix='/products')
@@ -27,6 +28,7 @@ api_bp.register_blueprint(parties_bp, url_prefix='/parties')
 api_bp.register_blueprint(auth_bp, url_prefix='/auth')
 api_bp.register_blueprint(settings_bp, url_prefix='/settings')
 api_bp.register_blueprint(printer_bp, url_prefix='/printer')
+api_bp.register_blueprint(audit_bp, url_prefix='/audit')
 
 
 @api_bp.before_request
