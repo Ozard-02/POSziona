@@ -3,6 +3,36 @@
 All notable changes to Posziona. Versions follow `vMAJOR.MINOR.PATCH`
 tags; the app version is shown in the login status line and `/api/status`.
 
+## v0.5.0 — 2026-11-29
+
+The native-window release: no external browser in normal use, and a
+separate headless server binary.
+
+### Added
+- **Linux app window without system packages**: the frozen release
+  bundles Qt WebEngine (PySide6) and opens its own window; no
+  webkit2gtk/python-gobject install and no system browser.
+- **`posziona-server` / `posziona-server.exe`**: a console-only binary
+  (about 16 MB) that runs the till headless with visible logs and
+  Ctrl-C. This is the intended main-till process.
+- `--allow-browser` (or `POSZIONA_ALLOW_BROWSER=1`): one-off emergency
+  browser fallback.
+
+### Changed
+- Normal launches **never open the system browser** anymore. `all`/client
+  keep serving/exit with an actionable message if no window can open.
+- Qt is tried first when GTK is unusable (the frozen Linux bundle), so
+  there is no slow failing GTK attempt before the real window.
+- SIGTERM closes the Qt window too and exits 0 after checkpointing.
+- Windowed builds show a native error box when the window cannot open.
+- CI builds and publishes four assets: `posziona`, `posziona.exe`,
+  `posziona-server`, `posziona-server.exe`.
+
+### Tests
+- Pruned 353 → 323 duplicate tests without losing behavior coverage;
+  one seeded DB per session is copied per test, templates schema once.
+  Warm suite ~43s on an idle machine.
+
 ## v0.4.0 — 2026-11-29
 
 Second release of the day: the connection, money, onboarding and backup

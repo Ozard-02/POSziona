@@ -2,7 +2,7 @@
 
 A lightweight, offline Point of Sale application for parties/events.
 
-Current release: **v0.4.0** — see [CHANGELOG.md](CHANGELOG.md).
+Current release: **v0.5.0** — see [CHANGELOG.md](CHANGELOG.md).
 
 ## Quick Start
 
@@ -25,14 +25,21 @@ python scripts/run_pos.py
 - **Database**: SQLite (one file per party + one shared templates DB)
 - **Frontend**: HTML/CSS/JS served by Flask
 
+## Binaries
+
+- `posziona` / `posziona.exe` — the app window. On Linux it bundles Qt
+  WebEngine, so it does **not** need system GTK/WebKit or a browser.
+- `posziona-server` / `posziona-server.exe` — headless till: a console
+  process with logs and Ctrl-C. Use this on the main till.
+- Normal launches never open the system browser. `--allow-browser` is the
+  explicit one-off emergency fallback.
+
 ## Linux notes
 
-- No desktop window opens and no extra packages installed? That's fine:
-  `./posziona` falls back to server-only mode and opens your browser at
-  `http://127.0.0.1:5000/` automatically (opt out: `POSZIONA_NO_BROWSER=1`).
-- For the native window instead, install your distro's GTK+WebKit2GTK
-  packages (the app prints the exact command) and run from source.
 - Data lives in `~/.posziona/` (`POSZIONA_DATA_DIR` overrides).
+- From source, `pip install -r requirements.txt` installs PySide6 on Linux
+  (the bundled Qt WebEngine window). GTK is used when available; Qt is the
+  fallback.
 - Clients find servers on the same Wi-Fi automatically (UDP beacon,
   opt out: `POSZIONA_NO_BEACON=1`).
 - Same machine: run server in one terminal, client in another — localhost
