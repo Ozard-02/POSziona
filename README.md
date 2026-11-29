@@ -2,6 +2,8 @@
 
 A lightweight, offline Point of Sale application for parties/events.
 
+Current release: **v0.3.0** — see [CHANGELOG.md](CHANGELOG.md).
+
 ## Quick Start
 
 ```bash
