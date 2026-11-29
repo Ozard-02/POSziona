@@ -96,14 +96,38 @@ def status():
         disk_free_mb = -1
 
     degraded = not db_writable
-    from app.utils.config import APP_VERSION
-    from app.utils.discovery import get_server_name
+    from app.utils.config import APP_VERSION, PORT
+    from app.utils.discovery import get_lan_ip, get_server_name
     from app.utils.events import listener_count
     return jsonify({
         'status': 'degraded' if degraded else 'ok',
         'version': APP_VERSION,
         'server_name': get_server_name(),
+        'lan_url': f'http://{get_lan_ip()}:{PORT}/',
         'db_writable': db_writable,
         'disk_free_mb': disk_free_mb,
         'connected_screens': listener_count(),
     })
+
+
+@api_bp.route('/status/qr.svg')
+def status_qr():
+    """QR of this till's LAN URL: scan from a phone/tablet, no typing.
+
+    Public on purpose: the payload is just the address the server already
+    announces on the LAN, and the login page may show it before sign-in.
+    """
+    import io
+
+    import segno
+    from flask import Response
+    from app.utils.config import PORT
+    from app.utils.discovery import get_lan_ip
+
+    url = f'http://{get_lan_ip()}:{PORT}/'
+    buf = io.BytesIO()
+    # svg_inline() omits xmlns (meant for inlining, not an <img> src):
+    # save() writes a standalone document the browser can load.
+    segno.make(url, error='m').save(buf, kind='svg', scale=6, border=2)
+    return Response(buf.getvalue(), mimetype='image/svg+xml',
+                    headers={'Cache-Control': 'no-store'})

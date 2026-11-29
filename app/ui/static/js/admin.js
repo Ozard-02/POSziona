@@ -47,6 +47,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 case 'settings': loadSettings(); break;
                 case 'tags': loadTags(); break;
                 case 'sections': loadSections(); break;
+                case 'connect': loadConnect(); break;
                 case 'audit': loadAudit(); break;
                 case 'backups': loadBackups(); break;
             }
@@ -2023,6 +2024,58 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+
+
+    // === Connect devices (QR pairing) ===
+    let connectUrl = '';
+
+    async function loadConnect() {
+        try {
+            const st = await fetchJSON(`${API_BASE}/status`);
+            connectUrl = st.lan_url || (window.location.origin + '/');
+            const urlEl = document.getElementById('connect-url');
+            if (urlEl) urlEl.textContent = connectUrl;
+            const qr = document.getElementById('connect-qr');
+            if (qr) {
+                qr.src = `${API_BASE}/status/qr.svg?t=${Date.now()}`;
+                qr.alt = t('qr_alt');
+            }
+            const screensEl = document.getElementById('connect-screens');
+            if (screensEl) {
+                const n = st.connected_screens || 0;
+                if (n > 1) screensEl.textContent = n + ' ' + t('screens_connected');
+                else if (n === 1) screensEl.textContent = '1 ' + t('screen_connected');
+                else screensEl.textContent = t('only_this_till');
+            }
+        } catch (e) {
+            showError(e.message || t('connect_failed'));
+        }
+    }
+
+    async function copyConnectUrl() {
+        if (!connectUrl) return;
+        try {
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(connectUrl);
+            } else {
+                const ta = document.createElement('textarea');
+                ta.value = connectUrl;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                const ok = document.execCommand('copy');
+                document.body.removeChild(ta);
+                if (!ok) throw new Error('copy failed');
+            }
+            showSuccess(t('copied'));
+        } catch (e) {
+            showError(t('copy_failed'));
+        }
+    }
+
+    const connectCopy = document.getElementById('connect-copy-btn');
+    if (connectCopy) connectCopy.addEventListener('click', copyConnectUrl);
 
     // === Activity / audit trail ===
     function auditQuery() {

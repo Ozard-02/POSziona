@@ -207,7 +207,8 @@ Use the v0.3.0 release assets (GitHub Releases: `posziona` + `posziona.exe`).
    "another POSziona server is already on this network" NOTICE naming
    box 1. Stop the second one.
 3. Client box: `client` mode → server appears by tag → select. Also try
-   typing the URL once (bare IP, no port) → connects.
+   typing the URL once (bare IP, no port) → connects. On a phone/tablet:
+   Admin → Connect devices → scan the QR (no typing).
 4. Browser-only: open `http://<server>:5000/` → login direct; revisit →
    Recent button. Try a WRONG address → friendly error, no dead page.
 5. Kill the server mid-sale on a client → red toast, cart intact, retry

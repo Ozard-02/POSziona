@@ -30,6 +30,7 @@
                     <li><a href="#" data-section="settings" data-i18n="settings">Settings</a></li>
                     <li><a href="#" data-section="tags" data-i18n="tags">Tags</a></li>
                     <li><a href="#" data-section="sections" data-i18n="sections">Sections</a></li>
+                    <li><a href="#" data-section="connect" data-i18n="connect_devices">Connect devices</a></li>
                     <li><a href="#" data-section="audit" data-i18n="activity">Activity</a></li>
                     <li><a href="#" data-section="backups" data-i18n="backups">Backups</a></li>
                 </ul>
@@ -411,6 +412,26 @@
                 </div>
             </div>
 
+
+            <!-- Connect devices: QR pairing -->
+            <div id="admin-connect" class="admin-section">
+                <div class="section-header">
+                    <h2 data-i18n="connect_devices">Connect devices</h2>
+                    <div class="section-actions">
+                        <button id="connect-copy-btn" class="btn-secondary btn-sm" type="button" data-i18n="copy_link">Copy link</button>
+                    </div>
+                </div>
+                <p class="section-help-text" data-i18n="connect_help">Scan with a phone or tablet on the same Wi-Fi. No typing, no app to install.</p>
+                <div class="connect-card">
+                    <img id="connect-qr" width="220" height="220" alt="QR code to open the till">
+                    <div class="connect-details">
+                        <p class="connect-label" data-i18n="till_address">Till address</p>
+                        <code id="connect-url" class="connect-url"></code>
+                        <p id="connect-screens" class="muted-text"></p>
+                        <p class="form-help-text" data-i18n="connect_help_firewall">If the scan does not open, allow port 5000 on this machine's firewall (docs/connection.md).</p>
+                    </div>
+                </div>
+            </div>
             <!-- Activity / audit trail -->
             <div id="admin-audit" class="admin-section">
                 <div class="section-header">

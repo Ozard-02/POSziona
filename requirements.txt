@@ -1,4 +1,5 @@
 flask>=2.3.0
 pywebview>=4.0.0
+segno>=1.6  # QR pairing (pure Python, no Pillow)
 pyserial>=3.5  # Windows COM serial printing (lazy import; harmless elsewhere)
 pywin32>=300; sys_platform == 'win32'  # Windows spooler RAW passthrough
