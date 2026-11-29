@@ -228,6 +228,9 @@ function apiErrorMessage(err, fallback) {
     if (err && err.data && err.data.code === 'void_reason_required') {
         return t('void_reason');
     }
+    if (err && err.data && err.data.code === 'refund_reason_required') {
+        return t('refund_reason');
+    }
     return (err && err.message) || fallback;
 }
 

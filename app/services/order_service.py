@@ -226,8 +226,11 @@ def get_sales_summary(db_name, date_filter=None):
 
 def _sales_summary(conn, date_filter=None):
     """Sales summary on an EXISTING connection (shared snapshot, R18)."""
-    where_clause = "WHERE DATE(timestamp, 'localtime') = ?" if date_filter else ""
-    params = [date_filter] if date_filter else []
+    where_clause = "WHERE status = 'completed'"
+    params = []
+    if date_filter:
+        where_clause += " AND DATE(timestamp, 'localtime') = ?"
+        params.append(date_filter)
 
     result = conn.execute(
         f"""SELECT
@@ -251,7 +254,11 @@ def _sales_summary(conn, date_filter=None):
 
     # Payment split for the Z report. Payments are keyed by orders so the
     # same ?date= window applies (cash counted at close must match this).
-    pay_where = "WHERE DATE(o.timestamp, 'localtime') = ?" if date_filter else ""
+    pay_where = "WHERE o.status = 'completed'"
+    pay_params = []
+    if date_filter:
+        pay_where += " AND DATE(o.timestamp, 'localtime') = ?"
+        pay_params.append(date_filter)
     payment_rows = conn.execute(
         f"""SELECT p.method, COUNT(*) AS count,
                    COALESCE(SUM(p.amount), 0) AS total
@@ -260,7 +267,7 @@ def _sales_summary(conn, date_filter=None):
             {pay_where}
             GROUP BY p.method
             ORDER BY p.method""",
-        params
+        pay_params
     ).fetchall()
     summary['payments'] = [
         {'method': row['method'], 'count': row['count'],
@@ -280,8 +287,11 @@ def get_items_sold_summary(db_name, date_filter=None):
 
 def _items_sold_summary(conn, date_filter=None):
     """Items-sold rows on an EXISTING connection (shared snapshot, R18)."""
-    date_clause = "WHERE DATE(o.timestamp, 'localtime') = ?" if date_filter else ""
-    params = [date_filter] if date_filter else []
+    date_clause = "WHERE o.status = 'completed'"
+    params = []
+    if date_filter:
+        date_clause += " AND DATE(o.timestamp, 'localtime') = ?"
+        params.append(date_filter)
 
     rows = conn.execute(
         f"""
@@ -331,7 +341,7 @@ def _recent_orders(conn, limit=50, date_filter=None):
         f"""
         SELECT
             o.id, o.timestamp, o.total, o.payment_method,
-            o.subtotal, o.discount_amount, o.guest_name,
+            o.subtotal, o.discount_amount, o.guest_name, o.status,
             op.name as operator_name
         FROM orders o
         LEFT JOIN operators op ON o.operator_id = op.id
@@ -397,7 +407,7 @@ def list_open_tabs(db_name):
                       op.name AS operator_name
                FROM orders o
                LEFT JOIN operators op ON o.operator_id = op.id
-               WHERE o.payment_method = 'tab'
+               WHERE o.payment_method = 'tab' AND o.status = 'completed'
                ORDER BY o.timestamp, o.id"""
         ).fetchall()
         return [dict(row) for row in rows]
@@ -482,6 +492,9 @@ def delete_order_by_id(db_name, order_id):
 
         if not order:
             return False
+        if order['status'] == 'refunded':
+            raise ValueError(
+                f'Order {order_id} is already refunded — it cannot be voided')
 
         # Restore stock for products with stock_count. SUM() per product:
         # a legacy/API-crafted order may hold the same product on several
@@ -514,6 +527,60 @@ def delete_order_by_id(db_name, order_id):
         conn.commit()
         logger.info(f"Order deleted: id={order_id}")
         return True
+
+
+def refund_order(db_name, order_id, reason, operator_id=None):
+    """Keep the sale as history but mark it refunded and restore stock.
+
+    Unlike a void (which deletes the order), a refund leaves the receipt,
+    payment and audit trail intact; reports exclude status='refunded' so
+    the money is out of the totals without erasing what happened.
+    """
+    reason = (reason or '').strip()
+    if not reason:
+        raise ValueError('A reason is required to refund an order')
+
+    with PartyDatabase(db_name) as conn:
+        try:
+            conn.execute('BEGIN IMMEDIATE')
+            order = conn.execute(
+                "SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+            if not order:
+                raise ValueError(f'Order {order_id} not found')
+            if order['status'] == 'refunded':
+                raise ValueError(f'Order {order_id} is already refunded')
+            if order['payment_method'] == 'tab':
+                raise ValueError(
+                    'A tab has no payment to refund — settle or void it instead')
+
+            # Same SUM()-per-product restore as a void (R19).
+            conn.execute(
+                """
+                UPDATE products
+                SET stock_count = CASE
+                    WHEN stock_count IS NOT NULL THEN stock_count + (
+                        SELECT SUM(oi.quantity)
+                        FROM order_items oi
+                        WHERE oi.product_id = products.id
+                          AND oi.order_id = ?
+                    )
+                    ELSE NULL
+                END
+                WHERE id IN (
+                    SELECT product_id FROM order_items WHERE order_id = ?
+                )
+                """,
+                (order_id, order_id)
+            )
+            conn.execute(
+                "UPDATE orders SET status = 'refunded' WHERE id = ?",
+                (order_id,))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+    logger.info(f"Order refunded: id={order_id}, reason={reason!r}")
+    return {'id': order_id, 'total': _money(order['total']), 'reason': reason}
 
 
 # ============================================================
@@ -572,7 +639,7 @@ def build_recap_csv(db_name, date_filter=None):
     # Section 3: Recent Orders
     writer.writerow(['=== Recent Orders ==='])
     writer.writerow(['Order ID', 'Timestamp', 'Operator', 'Guest',
-                     'Total', 'Discount', 'Payment Method'])
+                     'Total', 'Discount', 'Payment Method', 'Status'])
     for order in recent:
         writer.writerow([
             order.get('id', ''),
@@ -581,7 +648,8 @@ def build_recap_csv(db_name, date_filter=None):
             order.get('guest_name', '') or '',
             order.get('total', 0.0),
             order.get('discount_amount', 0.0),
-            order.get('payment_method', '')
+            order.get('payment_method', ''),
+            order.get('status', 'completed')
         ])
 
     return output.getvalue()
@@ -594,11 +662,12 @@ def expected_cash_total(db_name, date_filter=None):
     """Cash sales total: SUM of cash payments (change already excluded —
     payments store the sale amount, tendered/change separately)."""
     with PartyDatabase(db_name) as conn:
-        where = "AND DATE(timestamp, 'localtime') = ?" if date_filter else ""
+        where = "AND DATE(o.timestamp, 'localtime') = ?" if date_filter else ""
         params = [date_filter] if date_filter else []
         row = conn.execute(
-            f"""SELECT COALESCE(SUM(amount), 0) FROM payments
-                WHERE method = 'cash' {where}""",
+            f"""SELECT COALESCE(SUM(p.amount), 0)
+                FROM payments p JOIN orders o ON o.id = p.order_id
+                WHERE p.method = 'cash' AND o.status = 'completed' {where}""",
             params
         ).fetchone()
         return _money(row[0]) if row else 0.0
@@ -627,11 +696,12 @@ def record_cash_count(db_name, counted_cash, operator_id, note=None,
             # RESERVED lock first: no other writer can commit a payment
             # until our SUM+INSERT are both done.
             conn.execute('BEGIN IMMEDIATE')
-            where = "AND DATE(timestamp, 'localtime') = ?" if date_filter else ""
+            where = "AND DATE(o.timestamp, 'localtime') = ?" if date_filter else ""
             params = [date_filter] if date_filter else []
             row = conn.execute(
-                f"""SELECT COALESCE(SUM(amount), 0) FROM payments
-                    WHERE method = 'cash' {where}""",
+                f"""SELECT COALESCE(SUM(p.amount), 0)
+                    FROM payments p JOIN orders o ON o.id = p.order_id
+                    WHERE p.method = 'cash' AND o.status = 'completed' {where}""",
                 params
             ).fetchone()
             expected = _money(row[0] if row else 0.0)

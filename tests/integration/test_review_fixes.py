@@ -161,7 +161,7 @@ def test_tab_sale_keeps_guest_name(clean_db, client):
     rows = list(csv.reader(io.StringIO(build_recap_csv(db))))
     header = next(r for r in rows if r and r[0] == 'Order ID')
     assert header == ['Order ID', 'Timestamp', 'Operator', 'Guest',
-                      'Total', 'Discount', 'Payment Method']
+                      'Total', 'Discount', 'Payment Method', 'Status']
     assert any(r[3] == 'Marco' for r in rows if r and r[0].isdigit())
 
     # Ignored for non-tab sales

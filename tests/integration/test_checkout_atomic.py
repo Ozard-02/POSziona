@@ -276,7 +276,7 @@ def test_recap_csv_sections_share_one_snapshot(clean_db, client, monkeypatch):
     assert rows[item_header + 1][4] == '1'        # same snapshot
     ridx = rows.index([
         'Order ID', 'Timestamp', 'Operator', 'Guest', 'Total', 'Discount',
-        'Payment Method'])
+        'Payment Method', 'Status'])
     assert len([r for r in rows[ridx + 1:] if r]) == 1
 
     # ... while the concurrent sale DID land in the database.

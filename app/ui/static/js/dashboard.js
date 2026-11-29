@@ -369,6 +369,23 @@ document.addEventListener('DOMContentLoaded', function() {
         return isNaN(d.getTime()) ? ts : d.toLocaleString();
     }
 
+    async function refundOrder(order) {
+        const reason = await promptDialog(t('refund_order'), t('refund_reason'), '',
+            {help: t('refund_reason_help')});
+        if (reason === null) return;
+        try {
+            await fetchJSON(`${API_BASE}/orders/${order.id}/refund?db=${db}`, {
+                method: 'POST',
+                body: JSON.stringify({reason: reason})
+            });
+            showSuccess(t('refund_done'));
+            loadRecentOrders();
+            generateReport();
+        } catch (e) {
+            showError(apiErrorMessage(e, t('refund_failed')));
+        }
+    }
+
     async function voidOrder(order) {
         const reason = await promptDialog(t('void_order'), t('void_reason'), '',
             {help: t('void_reason_help')});
@@ -406,14 +423,31 @@ document.addEventListener('DOMContentLoaded', function() {
                 const total = document.createElement('td');
                 total.className = 'num';
                 total.textContent = formatCurrency(order.total);
+                const status = document.createElement('td');
+                if (order.status === 'refunded') {
+                    const badge = document.createElement('span');
+                    badge.className = 'refund-badge';
+                    badge.textContent = t('refunded');
+                    status.appendChild(badge);
+                } else {
+                    status.textContent = t('completed');
+                }
                 const action = document.createElement('td');
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.className = 'btn-ghost-danger btn-sm';
-                btn.textContent = t('void');
-                btn.addEventListener('click', function() { voidOrder(order); });
-                action.appendChild(btn);
-                [when, op, method, guest, total, action].forEach(function(td) {
+                if (order.status !== 'refunded') {
+                    const refundBtn = document.createElement('button');
+                    refundBtn.type = 'button';
+                    refundBtn.className = 'btn-secondary btn-sm';
+                    refundBtn.textContent = t('refund');
+                    refundBtn.addEventListener('click', function() { refundOrder(order); });
+                    action.appendChild(refundBtn);
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'btn-ghost-danger btn-sm';
+                    btn.textContent = t('void');
+                    btn.addEventListener('click', function() { voidOrder(order); });
+                    action.appendChild(btn);
+                }
+                [when, op, method, guest, total, status, action].forEach(function(td) {
                     tr.appendChild(td);
                 });
                 recentBody.appendChild(tr);

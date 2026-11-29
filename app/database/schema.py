@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS orders (
     payment_method TEXT NOT NULL,
     operator_id INTEGER,
     guest_name TEXT,               -- tab sales: who the tab belongs to
+    status TEXT NOT NULL DEFAULT 'completed',  -- completed | refunded
     FOREIGN KEY (operator_id) REFERENCES operators(id)
 );
 

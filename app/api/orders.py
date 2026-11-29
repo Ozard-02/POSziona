@@ -14,6 +14,7 @@ from app.services.order_service import (
     list_cash_counts,
     record_cash_count,
     get_recent_orders,
+    refund_order,
     get_order_details,
     get_sales_summary,
     get_items_sold_summary,
@@ -209,9 +210,34 @@ def delete_order(order_id):
             return jsonify({'message': f'Order {order_id} revoked'})
         else:
             return jsonify({'error': 'Order not found'}), 404
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
     except Exception as e:
         logger.error(f"Order deletion error: {e}")
         return jsonify({'error': str(e)}), 500
+
+
+@orders_bp.route('/<int:order_id>/refund', methods=['POST'])
+@require_admin
+def refund(order_id):
+    """Refund a paid order: history stays, stock returns, totals exclude it."""
+    db = request.args.get('db', 'default')
+    data = request.get_json(silent=True) or {}
+    reason = (data.get('reason') or '').strip()
+    if not reason:
+        return jsonify({'error': 'A reason is required to refund an order',
+                        'code': 'refund_reason_required'}), 400
+    try:
+        result = refund_order(db, order_id, reason, session.get('operator_id'))
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    except Exception as e:
+        logger.error(f"Order refund error: {e}")
+        return jsonify({'error': str(e)}), 500
+    log_audit_event(
+        db, 'order_refunded',
+        f"Order {order_id} refunded: {reason}", session.get('operator_id'))
+    return jsonify({'message': f'Order {order_id} refunded', **result})
 
 # Sales figures are admin-only: anyone on the LAN can reach the API, and
 # operators only need the till total (cash-counts/expected) to close.
