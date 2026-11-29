@@ -84,7 +84,8 @@ function setActiveDb(name) {
 
 // Fill a <select> with the existing parties (by modification date,
 // newest first). Resolves to the name list; keeps current selection.
-function loadPartyOptions(selectEl, selected) {
+function loadPartyOptions(selectEl, selected, opts) {
+    opts = opts || {};
     return fetchJSON(API_BASE + '/parties/').then(function(parties) {
         selectEl.innerHTML = '';
         (parties || []).forEach(function(p) {
@@ -93,10 +94,10 @@ function loadPartyOptions(selectEl, selected) {
             opt.textContent = p.name;
             selectEl.appendChild(opt);
         });
-        if (!selectEl.options.length) {
-            // First run: no party exists yet. The `default` fallback is
-            // the one the server creates on demand, so show it instead of
-            // an empty dropdown.
+        if (!selectEl.options.length && opts.fallback !== false) {
+            // First run in POS/admin: the `default` fallback is the one
+            // the server creates on demand. The login page passes
+            // fallback=false so its first-run wizard can run instead.
             var fallback = document.createElement('option');
             fallback.value = 'default';
             fallback.textContent = 'default';

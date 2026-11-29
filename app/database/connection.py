@@ -493,6 +493,9 @@ class PartyDatabase:
                         0, _open_counts.get(self.db_path, 1) - 1)
 
 
+_templates_schema_ready = False
+
+
 class TemplatesDatabase:
     """Context manager for the shared templates database."""
 
@@ -502,16 +505,36 @@ class TemplatesDatabase:
         self._ensure_exists()
 
     def _ensure_exists(self):
-        """Ensure templates database exists with schema."""
+        """Ensure templates database exists with its schema.
+
+        The file can already exist but be EMPTY: settings_service opens
+        `templates.db` for `global_settings` at startup, which used to
+        create a zero-schema file. `_ensure_exists` only checked whether
+        the path existed, so the first Admin → Templates call answered
+        500 (no such table). Check for the table itself and repair.
+        """
+        global _templates_schema_ready
         os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
 
-        if not os.path.exists(self.db_path):
+        need_schema = not os.path.exists(self.db_path)
+        if not need_schema and not _templates_schema_ready:
+            try:
+                conn = sqlite3.connect(self.db_path)
+                try:
+                    conn.execute('SELECT 1 FROM templates LIMIT 1')
+                finally:
+                    conn.close()
+            except sqlite3.OperationalError:
+                need_schema = True
+
+        if need_schema:
             logger.info(f"Creating templates database: {self.db_path}")
             conn = sqlite3.connect(self.db_path)
             conn.executescript(TEMPLATES_SCHEMA)
             conn.commit()
             conn.close()
             _enable_wal(self.db_path)
+        _templates_schema_ready = True
 
     def __enter__(self):
         self.conn = sqlite3.connect(self.db_path, check_same_thread=False)

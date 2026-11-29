@@ -391,3 +391,63 @@ def duplicate_party(original_name, new_name, start_date=None, end_date=None):
 
     logger.info(f"Duplicated party '{original_name}' to '{safe_name}' (catalog only, no sales history)")
     return safe_name
+
+
+def create_first_party(party_name, admin_pin, operator_name, operator_pin,
+                       template_id=None, start_date=None, end_date=None):
+    """First-run setup: create the one party with chosen PINs (B4).
+
+    Refuses when any party already exists, so the unauthenticated
+    first-run endpoint cannot mint extra databases on a configured
+    server. Runs under the lifecycle lock: two first-run requests race,
+    and only one must win.
+    """
+    from app.services.auth_service import hash_pin, is_weak_pin
+
+    party_name = (party_name or '').strip()
+    operator_name = (operator_name or '').strip()
+    if not party_name:
+        raise ValueError('Party name is required')
+    if not operator_name:
+        raise ValueError('Operator name is required')
+    if operator_name.lower() == 'admin':
+        raise ValueError('The operator cannot have the same name as the admin')
+    for pin, label in ((admin_pin, 'admin PIN'), (operator_pin, 'operator PIN')):
+        if not pin or not pin.isdigit() or len(pin) != 4:
+            raise ValueError(f'{label} must be 4 digits')
+        if is_weak_pin(pin):
+            raise ValueError('Choose a less obvious PIN')
+
+    with _lifecycle_lock:
+        if list_parties():
+            raise ValueError('A party already exists — log in instead')
+        if template_id:
+            db_name = create_party_from_template(
+                party_name, template_id, start_date, end_date)
+        else:
+            db_name = create_empty_party(party_name, start_date, end_date)
+
+        with PartyDatabase(db_name) as conn:
+            rows = conn.execute(
+                "SELECT id, name, role FROM operators ORDER BY id").fetchall()
+            admin = next((r for r in rows if r['role'] == 'admin'), None)
+            others = [r for r in rows if r['role'] != 'admin']
+            if not admin:
+                raise RuntimeError('First-run setup could not find the admin operator')
+            if operator_name.lower() == admin['name'].lower():
+                raise ValueError('The operator cannot have the same name as the admin')
+            if others:
+                op_id = others[0]['id']
+                conn.execute(
+                    "UPDATE operators SET name = ?, pin_hash = ? WHERE id = ?",
+                    (operator_name, hash_pin(operator_pin), op_id))
+            else:
+                conn.execute(
+                    "INSERT INTO operators (name, pin_hash, role, is_active) VALUES (?, ?, 'operator', 1)",
+                    (operator_name, hash_pin(operator_pin)))
+            conn.execute(
+                "UPDATE operators SET pin_hash = ? WHERE id = ?",
+                (hash_pin(admin_pin), admin['id']))
+            conn.commit()
+    logger.info(f"First-run party '{party_name}' created with custom PINs")
+    return db_name

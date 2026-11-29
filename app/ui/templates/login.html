@@ -78,6 +78,44 @@
             </div>
         </div>
 
+
+        <!-- First run: no party exists yet. Create the one party with
+             chosen PINs instead of silently minting a "default" one. -->
+        <div id="first-run-panel" class="auth-panel hidden">
+            <p class="auth-kicker" data-i18n="first_run_kicker">First time</p>
+            <h1 data-i18n="first_run_title">Set up your first party</h1>
+            <p class="auth-sub" data-i18n="first_run_hint">One minute: name the party, choose two PINs, start selling. Everything can be changed later.</p>
+            <div class="login-form">
+                <div class="form-group">
+                    <label for="first-run-name" data-i18n="party_name_label">Party name</label>
+                    <input type="text" id="first-run-name" autocomplete="off">
+                </div>
+                <div class="form-group">
+                    <label for="first-run-admin-pin" data-i18n="admin_pin_label">Admin PIN (4 digits)</label>
+                    <input type="password" id="first-run-admin-pin" maxlength="4"
+                           autocomplete="off" inputmode="numeric">
+                </div>
+                <div class="form-group">
+                    <label for="first-run-operator-name" data-i18n="operator_name_label">Operator name</label>
+                    <input type="text" id="first-run-operator-name" placeholder="Mario" autocomplete="off">
+                </div>
+                <div class="form-group">
+                    <label for="first-run-operator-pin" data-i18n="operator_pin_label">Operator PIN (4 digits)</label>
+                    <input type="password" id="first-run-operator-pin" maxlength="4"
+                           autocomplete="off" inputmode="numeric">
+                </div>
+                <div class="form-group">
+                    <label for="first-run-template" data-i18n="menu_label">Menu</label>
+                    <select id="first-run-template">
+                        <option value="" data-i18n="start_empty">Start empty</option>
+                    </select>
+                </div>
+                <p id="first-run-error" class="error hidden" role="alert"></p>
+                <button id="first-run-submit" class="btn-primary btn-block" type="button"
+                        data-i18n="create_first_party">Create the party</button>
+            </div>
+        </div>
+
         <!-- Startup screen: mode + server selection (one link away). -->
         <div id="startup-screen" class="auth-panel hidden">
             <p class="auth-kicker" data-i18n="start_shift">Start the shift</p>
@@ -141,6 +179,7 @@ document.addEventListener('DOMContentLoaded', function() {
     var startupScreen = document.getElementById('startup-screen');
     var modeOptions = document.getElementById('mode-options');
     var loginFormContainer = document.getElementById('login-form-container');
+    var firstRunPanel = document.getElementById('first-run-panel');
     var remoteConnect = document.getElementById('remote-connect');
     var modeLocalBtn = document.getElementById('mode-local');
     var modeRemoteBtn = document.getElementById('mode-remote');
@@ -159,6 +198,13 @@ document.addEventListener('DOMContentLoaded', function() {
     var noOperators = document.getElementById('no-operators');
     var switchTillBtn = document.getElementById('switch-till');
     var backToSignInBtn = document.getElementById('back-to-sign-in');
+    var firstRunName = document.getElementById('first-run-name');
+    var firstRunAdminPin = document.getElementById('first-run-admin-pin');
+    var firstRunOperatorName = document.getElementById('first-run-operator-name');
+    var firstRunOperatorPin = document.getElementById('first-run-operator-pin');
+    var firstRunTemplate = document.getElementById('first-run-template');
+    var firstRunSubmit = document.getElementById('first-run-submit');
+    var firstRunError = document.getElementById('first-run-error');
     var serverStatus = document.getElementById('server-status');
     var serverIdentity = document.getElementById('server-identity');
 
@@ -177,10 +223,11 @@ document.addEventListener('DOMContentLoaded', function() {
     function showLoginForm() {
         startupScreen.classList.add('hidden');
         remoteConnect.classList.add('hidden');
+        if (firstRunPanel) firstRunPanel.classList.add('hidden');
         loginFormContainer.classList.remove('hidden');
         if (!partiesLoaded) {
             partiesLoaded = true;
-            loadPartyOptions(partySelect, getActiveDb())
+            loadPartyOptions(partySelect, getActiveDb(), {fallback: false})
                 .catch(function() {
                     // Server unreachable? Leave a single fallback option.
                     partySelect.innerHTML = '';
@@ -188,8 +235,13 @@ document.addEventListener('DOMContentLoaded', function() {
                     opt.value = 'default';
                     opt.textContent = 'default';
                     partySelect.appendChild(opt);
+                    return ['default'];
                 })
-                .then(function() {
+                .then(function(parties) {
+                    if (!parties || !parties.length) {
+                        showFirstRun();
+                        return;
+                    }
                     updatePartyDisplay();
                     return loadOperators();
                 });
@@ -201,6 +253,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // No mode question on first contact: the sign-in form is the default.
     // "Use another till" opens the old mode/remote/recent panel.
     function showStartup() {
+        if (firstRunPanel) firstRunPanel.classList.add('hidden');
         loginFormContainer.classList.add('hidden');
         startupScreen.classList.remove('hidden');
         remoteConnect.classList.add('hidden');
@@ -225,6 +278,78 @@ document.addEventListener('DOMContentLoaded', function() {
         serverStatus.dataset.state = state;
         if (serverIdentity) serverIdentity.textContent = text;
         serverStatus.title = text;
+    }
+
+
+    // No party yet: set it up instead of silently creating "default".
+    async function showFirstRun() {
+        startupScreen.classList.add('hidden');
+        remoteConnect.classList.add('hidden');
+        loginFormContainer.classList.add('hidden');
+        if (firstRunPanel) firstRunPanel.classList.remove('hidden');
+        if (firstRunError) firstRunError.classList.add('hidden');
+        try {
+            const templates = await fetchJSON(API_BASE + '/parties/templates');
+            if (firstRunTemplate) {
+                firstRunTemplate.innerHTML = '';
+                const empty = document.createElement('option');
+                empty.value = '';
+                empty.textContent = t('start_empty');
+                firstRunTemplate.appendChild(empty);
+                (templates || []).forEach(function(tpl) {
+                    const opt = document.createElement('option');
+                    opt.value = tpl.id;
+                    opt.textContent = tpl.name;
+                    firstRunTemplate.appendChild(opt);
+                });
+            }
+        } catch (e) {
+            // Templates unavailable: empty is still a valid start.
+        }
+        if (firstRunName) firstRunName.focus();
+    }
+
+    function showFirstRunError(msg) {
+        if (!firstRunError) return;
+        firstRunError.textContent = msg;
+        firstRunError.classList.remove('hidden');
+    }
+
+    async function submitFirstRun() {
+        if (!firstRunName || !firstRunAdminPin || !firstRunOperatorPin) return;
+        if (firstRunError) firstRunError.classList.add('hidden');
+        const partyName = firstRunName.value.trim();
+        const adminPin = firstRunAdminPin.value.trim();
+        const operatorName = (firstRunOperatorName.value || '').trim();
+        const operatorPin = firstRunOperatorPin.value.trim();
+        if (!partyName) { showFirstRunError(t('party_name_required')); firstRunName.focus(); return; }
+        if (!/^\d{4}$/.test(adminPin)) { showFirstRunError(t('pin_help')); firstRunAdminPin.focus(); return; }
+        if (!operatorName) { showFirstRunError(t('operator_name_required')); firstRunOperatorName.focus(); return; }
+        if (!/^\d{4}$/.test(operatorPin)) { showFirstRunError(t('pin_help')); firstRunOperatorPin.focus(); return; }
+        setBusy(firstRunSubmit, true, 'creating', 'create_first_party');
+        try {
+            const result = await fetchJSON(API_BASE + '/parties/first-run', {
+                method: 'POST',
+                body: JSON.stringify({
+                    party_name: partyName,
+                    admin_pin: adminPin,
+                    operator_name: operatorName,
+                    operator_pin: operatorPin,
+                    template_id: firstRunTemplate ? (firstRunTemplate.value || null) : null
+                })
+            });
+            setActiveDb(result.db_name);
+            partiesLoaded = false;
+            showSuccess(t('party_created'));
+            showLoginForm();
+        } catch (e) {
+            setBusy(firstRunSubmit, false, 'creating', 'create_first_party');
+            showFirstRunError(apiErrorMessage(e, t('first_run_failed')));
+        }
+    }
+
+    if (firstRunSubmit) {
+        firstRunSubmit.addEventListener('click', submitFirstRun);
     }
 
     function currentParty() {

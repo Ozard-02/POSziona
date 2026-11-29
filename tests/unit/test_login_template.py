@@ -65,8 +65,9 @@ def test_remote_panel_lives_outside_hidden_parent(client):
     assert 'id="mode-options"' in html
     assert "modeOptions.classList.add('hidden')" in html
     assert "modeOptions.classList.remove('hidden')" in html
-    # Only showLoginForm may hide the whole startup screen.
-    assert html.count("startupScreen.classList.add('hidden')") == 1
+    # Only the two top-level screens (sign-in + first-run) may hide the
+    # whole startup panel; the mode/remote handlers must not.
+    assert html.count("startupScreen.classList.add('hidden')") == 2
 
 
 def test_inline_login_js_parses():

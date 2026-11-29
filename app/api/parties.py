@@ -6,6 +6,7 @@ from flask import Blueprint, request, jsonify, Response, session
 from app.api.guard import require_admin
 from app.services.order_service import build_recap_csv
 from app.services.party_service import (
+    create_first_party,
     create_party_from_template,
     create_empty_party,
     list_parties,
@@ -282,6 +283,38 @@ def take_backup():
     except Exception as e:
         logger.error(f"Snapshot failed: {e}")
         return jsonify({'error': str(e)}), 500
+
+
+@parties_bp.route('/first-run', methods=['POST'])
+def first_run():
+    """Create the very first party with chosen PINs (no login yet).
+
+    Safe without auth because it only works when no party database
+    exists; once the server is configured the endpoint refuses.
+    """
+    data = request.get_json(silent=True) or {}
+    try:
+        db_name = create_first_party(
+            data.get('party_name', ''),
+            str(data.get('admin_pin', '')),
+            data.get('operator_name', ''),
+            str(data.get('operator_pin', '')),
+            template_id=data.get('template_id') or None,
+            start_date=data.get('start_date') or None,
+            end_date=data.get('end_date') or None,
+        )
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    except Exception as e:
+        logger.error(f"First-run setup failed: {e}")
+        return jsonify({'error': str(e)}), 500
+    try:
+        from app.services.auth_service import log_audit_event
+        log_audit_event(db_name, 'party_created',
+                        f"First-run party '{data.get('party_name', '')}' created")
+    except Exception:
+        pass
+    return jsonify({'message': 'Party created', 'db_name': db_name}), 201
 
 
 @parties_bp.route('/backup.zip', methods=['GET'])

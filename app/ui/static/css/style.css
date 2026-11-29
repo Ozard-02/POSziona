@@ -731,6 +731,8 @@ input[type="color"] {
     border-radius: var(--radius-xl);
     background: var(--surface);
     box-shadow: var(--shadow-2);
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
 }
 
 .auth-brand {

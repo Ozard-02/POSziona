@@ -84,8 +84,10 @@ Palette: canvas `#f6f5f1`, surface `#ffffff`, ink `#1b1e1c`, accent
   + Reports/Admin/Settings/Logout in the top bar. Rail = sections; grid =
   products (150px min, 104px min height); cart = line items, totals, 50px
   Checkout. Empty states for products and cart.
-- **Login**: sign-in is the default screen; the mode/remote/recent panel is
-  behind "Use another till". Compact brand, one task heading, a reserved
+- **Login**: on a fresh install the first-run panel asks for the party
+  name, admin PIN, operator and optional template, then becomes the
+  normal sign-in screen. Sign-in is the default after setup; the
+  mode/remote/recent panel is behind "Use another till". Compact brand, one task heading, a reserved
   status row (dot + till name + version + screens, or "not reachable"),
   party line when there is one party, operator picker when there are two,
   then PIN and a full-width primary. Login and Connect have busy states.
