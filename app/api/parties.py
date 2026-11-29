@@ -2,6 +2,8 @@
 Party management API endpoints.
 """
 
+import os
+
 from flask import Blueprint, request, jsonify, Response, session
 from app.api.guard import require_admin
 from app.services.order_service import build_recap_csv
@@ -315,6 +317,28 @@ def first_run():
     except Exception:
         pass
     return jsonify({'message': 'Party created', 'db_name': db_name}), 201
+
+
+@parties_bp.route('/diagnostics', methods=['GET'])
+@require_admin
+def diagnostics():
+    """Admin support snapshot: version, data dir, disk, DBs, screens."""
+    import shutil
+    from app.utils.config import APP_VERSION, DATA_DIR
+    from app.utils.events import listener_count
+    try:
+        free_mb = shutil.disk_usage(DATA_DIR).free // (1024 * 1024)
+    except OSError:
+        free_mb = -1
+    return jsonify({
+        'version': APP_VERSION,
+        'data_dir': DATA_DIR,
+        'disk_free_mb': free_mb,
+        'parties': len(list_parties()),
+        'snapshots': len(list_snapshots()),
+        'connected_screens': listener_count(),
+        'db_writable': os.access(DATA_DIR, os.W_OK),
+    })
 
 
 @parties_bp.route('/backup.zip', methods=['GET'])

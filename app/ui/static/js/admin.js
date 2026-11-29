@@ -316,8 +316,8 @@ document.addEventListener('DOMContentLoaded', function() {
         const sections = await fetchJSON(`${API_BASE}/products/?db=${db}`);
 
         // Build section > subsection options
-        let sectionOptions = '<option value="">Select Section</option>';
-        let subsectionOptions = '<option value="">Select Subsection</option>';
+        let sectionOptions = '<option value="">' + t('select_section_option') + '</option>';
+        let subsectionOptions = '<option value="">' + t('select_subsection_option') + '</option>';
 
         sections.forEach(section => {
             sectionOptions += `<option value="${section.id}" ${section.id == product.section_id ? 'selected' : ''}>${escapeHtml(section.name)}</option>`;
@@ -335,27 +335,27 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const html = `
             <div class="form-group">
-                <label>Name:</label>
+                <label>${t('name_label')}:</label>
                 <input type="text" id="edit-product-name" value="${escapeHtml(product.name)}">
             </div>
             <div class="form-group">
-                <label>Price (€):</label>
+                <label>${t('price_label')}:</label>
                 <input type="number" id="edit-product-price" value="${product.price}" step="0.01">
             </div>
             <div class="form-group">
-                <label>Section:</label>
+                <label>${t('section_label')}:</label>
                 <select id="edit-product-section">${sectionOptions}</select>
             </div>
             <div class="form-group">
-                <label>Subsection:</label>
+                <label>${t('subsection_label')}:</label>
                 <select id="edit-product-subsection">${subsectionOptions}</select>
             </div>
             <div class="form-group">
-                <label>SKU:</label>
+                <label>${t('sku_label')}:</label>
                 <input type="text" id="edit-product-sku" value="${escapeHtml(product.sku || '')}">
             </div>
             <div class="form-group">
-                <label>Stock (leave empty for unlimited):</label>
+                <label>${t('stock_label')}:</label>
                 <input type="number" id="edit-product-stock" value="${product.stock_count === null ? '' : product.stock_count}">
             </div>
             <div class="form-group">
@@ -487,7 +487,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const missingCols = requiredCols.filter(c => !headers.includes(c));
         if (missingCols.length > 0) {
             showError(t('csv_missing_columns') + ': ' + missingCols.join(', ') +
-                  '\n\nExpected columns: section, subsection, name, price, sku (optional), stock_count (optional), tags (optional)');
+                  '\n\n' + t('csv_expected_columns'));
             return;
         }
         // Warn about unrecognized columns
@@ -552,11 +552,11 @@ document.addEventListener('DOMContentLoaded', function() {
     function showCsvImportDialog() {
         const html = `
             <p class="muted-text">
-                Select a CSV file or paste CSV content below.
-                Expected columns: section, subsection, name, price, sku (optional), stock_count (optional), tags (optional)
+                ${t('csv_import_help')}
+                ${t('csv_expected_columns')}
             </p>
             <input type="file" id="csv-file-input" accept=".csv,.txt" class="form-control" style="margin-bottom: 10px;">
-            <p class="muted-text" style="font-size: 11px;">-- or paste below --</p>
+            <p class="muted-text" style="font-size: 11px;">${t('csv_or_paste')}</p>
             <textarea id="csv-input" class="form-control textarea-import"></textarea>
         `;
         // Read file/textarea value in onConfirm callback (runs before overlay is removed)
@@ -713,15 +713,15 @@ document.addEventListener('DOMContentLoaded', function() {
 
         const html = `
             <div class="form-group">
-                <label>New Party Name:</label>
+                <label>${t('new_party_name_label')}:</label>
                 <input type="text" id="dup-party-name" class="form-control" value="${defaultName}">
             </div>
             <div class="form-group">
-                <label>Start Date:</label>
+                <label>${t('start_date_label')}:</label>
                 <input type="date" id="dup-party-start-date" class="form-control" value="${origStartDate}">
             </div>
             <div class="form-group">
-                <label>End Date (optional):</label>
+                <label>${t('end_date_optional_label')}:</label>
                 <input type="date" id="dup-party-end-date" class="form-control" value="${origEndDate}">
             </div>
         `;
@@ -843,6 +843,30 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
     
+
+    async function loadDiagnostics() {
+        const box = document.getElementById('diagnostics-box');
+        if (!box) return;
+        try {
+            const d = await fetchJSON(`${API_BASE}/parties/diagnostics`);
+            const row = (label, value) =>
+                `<div class="diagnostic-row"><span>${label}</span><strong>${value}</strong></div>`;
+            box.innerHTML =
+                row(t('version_label'), escapeHtml(d.version)) +
+                row(t('data_dir_label'), '<code>' + escapeHtml(d.data_dir) + '</code>') +
+                row(t('disk_free_label'), d.disk_free_mb + ' MB') +
+                row(t('parties_count'), d.parties) +
+                row(t('snapshots_count'), d.snapshots) +
+                row(t('screens_label'), d.connected_screens) +
+                row(t('db_writable_label'), d.db_writable ? t('yes') : t('no'));
+        } catch (e) {
+            box.textContent = e.message || t('activity_failed');
+        }
+    }
+
+    const diagnosticsRefresh = document.getElementById('diagnostics-refresh-btn');
+    if (diagnosticsRefresh) diagnosticsRefresh.addEventListener('click', loadDiagnostics);
+
     // === Settings ===
     let partySwitchWired = false;
     async function loadSettings() {
@@ -879,6 +903,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     }
                 }
             }
+            loadDiagnostics();
         } catch (e) {
             console.error('Settings load failed:', e);
         }
@@ -913,7 +938,7 @@ document.addEventListener('DOMContentLoaded', function() {
             // Load products for assignment dropdown
             const sections = await fetchJSON(`${API_BASE}/products/?db=${db}`);
             const productSelect = document.getElementById('product-select');
-            productSelect.innerHTML = '<option value="">-- Select a product --</option>';
+            productSelect.innerHTML = '<option value="">' + t('select_product_option') + '</option>';
 
             // Flatten all products from all sections/subsections
             for (const section of sections) {
@@ -931,7 +956,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
             // Load tag select options
             const tagSelect = document.getElementById('tag-select');
-            tagSelect.innerHTML = '<option value="">-- Select a tag --</option>';
+            tagSelect.innerHTML = '<option value="">' + t('select_tag_option') + '</option>';
             tags.forEach(tag => {
                 const opt = document.createElement('option');
                 opt.value = tag.id;
@@ -1051,46 +1076,46 @@ document.addEventListener('DOMContentLoaded', function() {
     async function addProductDialog() {
         // Fetch existing sections for the dropdown
         const sections = await fetchJSON(`${API_BASE}/products/?db=${db}`);
-        let sectionOptions = '<option value="">Select Section</option>';
-        sectionOptions += '<option value="__new_section__">-- Create new section --</option>';
+        let sectionOptions = '<option value="">' + t('select_section_option') + '</option>';
+        sectionOptions += '<option value="__new_section__">' + t('create_new_section_option') + '</option>';
         sections.forEach(section => {
             sectionOptions += `<option value="${section.id}">${escapeHtml(section.name)}</option>`;
         });
         
-        let subsectionOptions = '<option value="">Select Subsection</option>';
-        subsectionOptions += '<option value="__new_subsection__">-- Create new subsection --</option>';
+        let subsectionOptions = '<option value="">' + t('select_subsection_option') + '</option>';
+        subsectionOptions += '<option value="__new_subsection__">' + t('create_new_subsection_option') + '</option>';
         
         const html = `
             <div class="form-group">
-                <label>Name:</label>
+                <label>${t('name_label')}:</label>
                 <input type="text" id="new-product-name" class="form-control">
             </div>
             <div class="form-group">
-                <label>Price (€):</label>
+                <label>${t('price_label')}:</label>
                 <input type="number" id="new-product-price" step="0.01" class="form-control">
             </div>
             <div class="form-group">
-                <label>Section:</label>
+                <label>${t('section_label')}:</label>
                 <select id="new-product-section" class="form-control">${sectionOptions}</select>
             </div>
             <div id="new-section-row" class="form-group hidden">
-                <label>New Section Name:</label>
+                <label>${t('new_section_label')}:</label>
                 <input type="text" id="new-section-name" class="form-control">
             </div>
             <div class="form-group">
-                <label>Subsection:</label>
+                <label>${t('subsection_label')}:</label>
                 <select id="new-product-subsection" class="form-control">${subsectionOptions}</select>
             </div>
             <div id="new-subsection-row" class="form-group hidden">
-                <label>New Subsection Name:</label>
+                <label>${t('new_subsection_label')}:</label>
                 <input type="text" id="new-subsection-name" class="form-control">
             </div>
             <div class="form-group">
-                <label>SKU:</label>
+                <label>${t('sku_label')}:</label>
                 <input type="text" id="new-product-sku" class="form-control">
             </div>
             <div class="form-group">
-                <label>Stock (leave empty for unlimited):</label>
+                <label>${t('stock_label')}:</label>
                 <input type="number" id="new-product-stock" class="form-control">
             </div>
         `;
@@ -1236,14 +1261,14 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!subSelect) return;
 
         if (!sectionId) {
-            subSelect.innerHTML = '<option value="">Select Subsection</option>';
+            subSelect.innerHTML = '<option value="">' + t('select_subsection_option') + '</option>';
             return;
         }
 
         const sections = await fetchJSON(`${API_BASE}/products/?db=${db}`);
         const section = sections.find(s => s.id == sectionId);
-        let options = '<option value="">Select Subsection</option>';
-        options += '<option value="__new_subsection__">-- Create new subsection --</option>';
+        let options = '<option value="">' + t('select_subsection_option') + '</option>';
+        options += '<option value="__new_subsection__">' + t('create_new_subsection_option') + '</option>';
         if (section && section.subsections) {
             section.subsections.forEach(sub => {
                 const selected = sub.id == currentSubId ? ' selected' : '';
@@ -1257,7 +1282,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const templates = await fetchJSON(`${API_BASE}/parties/templates?db=${db}`);
         
         // Build template options — always include the "no template" option
-        let templateOptions = '<option value="__empty__">(No template — start empty)</option>';
+        let templateOptions = '<option value="__empty__">' + t('no_template_option') + '</option>';
         if (templates && templates.length > 0) {
             templates.forEach(t => {
                 templateOptions += `<option value="${t.id}">${escapeHtml(t.name)}</option>`;
@@ -1266,19 +1291,19 @@ document.addEventListener('DOMContentLoaded', function() {
         
         const html = `
             <div class="form-group">
-                <label>Party Name:</label>
+                <label>${t('party_name_label')}:</label>
                 <input type="text" id="new-party-name" class="form-control">
             </div>
             <div class="form-group">
-                <label>Template (optional):</label>
+                <label>${t('template_optional_label')}:</label>
                 <select id="new-party-template" class="form-control">${templateOptions}</select>
             </div>
             <div class="form-group">
-                <label>Start Date:</label>
+                <label>${t('start_date_label')}:</label>
                 <input type="date" id="new-party-start-date" class="form-control">
             </div>
             <div class="form-group">
-                <label>End Date (optional):</label>
+                <label>${t('end_date_optional_label')}:</label>
                 <input type="date" id="new-party-end-date" class="form-control">
             </div>
         `;
@@ -1708,40 +1733,40 @@ document.addEventListener('DOMContentLoaded', function() {
         // Fetch sections for dropdown
         await populateFilterDropdowns();
 
-        let sectionOptions = '<option value="">-- No Change --</option>';
+        let sectionOptions = '<option value="">' + t('no_change_option') + '</option>';
         allSections.forEach(section => {
             sectionOptions += `<option value="${section.id}">${escapeHtml(section.name)}</option>`;
         });
 
-        let subsectionOptions = '<option value="">-- No Change --</option>';
+        let subsectionOptions = '<option value="">' + t('no_change_option') + '</option>';
 
         const html = `
             <div class="form-group">
-                <label>Name:</label>
-                <input type="text" id="bulk-name" placeholder="Leave blank to keep unchanged" class="form-control">
+                <label>${t('name_label')}:</label>
+                <input type="text" id="bulk-name" placeholder="${t('leave_blank_keep')}" class="form-control">
             </div>
             <div class="form-group">
-                <label>Price (€):</label>
-                <input type="number" id="bulk-price" step="0.01" placeholder="Leave blank to keep unchanged" class="form-control">
+                <label>${t('price_label')}:</label>
+                <input type="number" id="bulk-price" step="0.01" placeholder="${t('leave_blank_keep')}" class="form-control">
             </div>
             <div class="form-group">
-                <label>SKU:</label>
-                <input type="text" id="bulk-sku" placeholder="Leave blank to keep unchanged" class="form-control">
+                <label>${t('sku_label')}:</label>
+                <input type="text" id="bulk-sku" placeholder="${t('leave_blank_keep')}" class="form-control">
             </div>
             <div class="form-group">
-                <label>Section:</label>
+                <label>${t('section_label')}:</label>
                 <select id="bulk-section" class="form-control">${sectionOptions}</select>
             </div>
             <div class="form-group">
-                <label>Subsection:</label>
+                <label>${t('subsection_label')}:</label>
                 <select id="bulk-subsection" class="form-control">${subsectionOptions}</select>
             </div>
             <div class="form-group">
-                <label>Stock (leave blank for unlimited):</label>
-                <input type="number" id="bulk-stock" placeholder="Leave blank to keep unchanged" class="form-control">
+                <label>${t('stock_label')}:</label>
+                <input type="number" id="bulk-stock" placeholder="${t('leave_blank_keep')}" class="form-control">
             </div>
             <div class="form-group">
-                <label>Tags:</label>
+                <label>${t('tags_label')}:</label>
                 <select id="bulk-tags" multiple class="form-control form-control-multiselect">
                     ${allTags.map(t => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('')}
                 </select>
