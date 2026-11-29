@@ -2991,8 +2991,21 @@ input[type="color"] {
         height: 44px;
     }
 
-    .item-controls {
+    /* 44px controls no longer fit beside the name in a narrow cart:
+       give the name its own row and keep the controls under it. */
+    .cart-item {
+        grid-template-columns: minmax(0, 1fr);
         gap: 6px;
+    }
+
+    .item-controls {
+        width: 100%;
+        gap: 6px;
+    }
+
+    .item-total {
+        min-width: 0;
+        margin-left: auto;
     }
 
     .topbar-nav {

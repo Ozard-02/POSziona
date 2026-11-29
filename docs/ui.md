@@ -71,8 +71,10 @@ Palette: canvas `#f6f5f1`, surface `#ffffff`, ink `#1b1e1c`, accent
 - **Dialogs**: destructive confirms use the red `btn-danger`; normal
   confirms stay green. A `promptDialog` input is a normal `.form-control`.
 - **Touch is opt-in**: a `pointer: coarse` media query grows `.btn-sm`,
-  cart qty/remove buttons, topbar actions and rail items to 44px. The login
-  shows a 3x4 PIN keypad only on coarse pointers; keyboard stays default.
+  cart qty/remove buttons, topbar actions and rail items to 44px. In the
+  cart, the item name gets its own row on touch so 44px controls do not
+  squeeze it. The login shows a 3x4 PIN keypad only on coarse pointers;
+  keyboard stays default.
 - **Tags**: the client's colours are kept. `readableTextColor()` in `app.js`
   chooses ink or white when no explicit text colour was set.
 
