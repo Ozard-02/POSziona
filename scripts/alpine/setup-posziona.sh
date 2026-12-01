@@ -33,6 +33,7 @@ NO_WIFI=0
 DRY_RUN=0
 NO_LBU=0
 PRINT_PKGS=0
+TEST_PRINT=0
 
 WORK_DIR="${TMPDIR:-/tmp}/posziona-setup.$$"
 mkdir -p "$WORK_DIR"
@@ -73,6 +74,7 @@ Usage: sh scripts/alpine/setup-posziona.sh --role ROLE [options]
   --gui gtk|qt                       window stack (default: gtk = WebKitGTK,
                                      no Chromium; qt = PySide6/Qt WebEngine)
   --no-lbu                           do not `lbu commit` (diskless mode)
+  --test-print                       send a test ticket to the local printer
   --dry-run                          print actions, change nothing
   --print-packages                   print the resolved package list, exit
   -h, --help                         this help
@@ -94,6 +96,7 @@ while [ "$#" -gt 0 ]; do
         --no-hotspot) HOTSPOT=0; shift ;;
         --no-wifi) NO_WIFI=1; shift ;;
         --no-lbu) NO_LBU=1; shift ;;
+        --test-print) TEST_PRINT=1; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
         --print-packages) PRINT_PKGS=1; shift ;;
         -h|--help) usage; exit 0 ;;
@@ -142,7 +145,7 @@ fi
 # ---------------------------------------------------------------
 # Packages (--print-packages lets the test suite resolve them)
 # ---------------------------------------------------------------
-PKGS="python3 py3-pip socat acpid acpid-openrc"
+PKGS="python3 py3-pip socat acpid acpid-openrc alpine-conf usbutils"
 if [ "$GUI" = qt ]; then
     GUI_PKGS="py3-pyside6 py3-qtpy qt6-qtwebengine font-dejavu"
 else
@@ -150,7 +153,8 @@ else
 fi
 X_PKGS="xorg-server xinit xset xf86-input-libinput openbox \
     xf86-video-amdgpu xf86-video-intel xf86-video-nouveau \
-    xf86-video-vesa xf86-video-fbdev mesa-dri-gallium"
+    xf86-video-vesa xf86-video-fbdev mesa-dri-gallium \
+    eudev udev-init-scripts udev-init-scripts-openrc"
 HOTSPOT_PKGS="hostapd hostapd-openrc dnsmasq dnsmasq-openrc"
 WPA_PKGS="wpa_supplicant wpa_supplicant-openrc"
 
@@ -269,6 +273,16 @@ run apk update
 say "Installing packages"
 run apk add --no-cache $PKGS
 
+if [ "$ROLE" != server ]; then
+    # X input (libinput) needs udev; the official helper also disables mdev.
+    # In containers the daemons cannot start, but the runlevel wiring is
+    # still applied and a real boot starts them.
+    say "Device manager (udev)"
+    if ! run setup-devd udev; then
+        printf 'WARNING: setup-devd could not start udev now; it will start at boot.\n' >&2
+    fi
+fi
+
 if ! id posziona >/dev/null 2>&1; then
     run adduser -D -H -s /sbin/nologin posziona
 fi
@@ -309,6 +323,8 @@ fi
 say "Printer bridge"
 render "$ALPINE_DIR/posziona-printer-bridge" \
     /usr/local/bin/posziona-printer-bridge 755
+render "$ALPINE_DIR/posziona-printer-test" \
+    /usr/local/bin/posziona-printer-test 755
 run install -m 755 "$ALPINE_DIR/posziona-printer.init" \
     /etc/init.d/posziona-printer
 write_file /etc/conf.d/posziona-printer <<EOF
@@ -318,6 +334,12 @@ PRINTER_BAUD=$PRINTER_BAUD
 PRINTER_PORT=9100
 EOF
 run rc-update add posziona-printer default
+if [ "$TEST_PRINT" = 1 ]; then
+    say "Test ticket (check the printer)"
+    if ! run /usr/local/bin/posziona-printer-test; then
+        printf 'WARNING: test ticket failed; check the device and baud.\n' >&2
+    fi
+fi
 run rc-update add acpid default
 write_file /etc/acpi/events/posziona-power <<'EOF'
 # Power button: clean shutdown (OpenRC stops Posziona -> DB checkpoint).

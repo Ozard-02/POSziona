@@ -28,6 +28,7 @@ SHELL_FILES = [
     'posziona-server.sh',
     'posziona-printer.init',
     'posziona-printer-bridge',
+    'posziona-printer-test',
     'kiosk.profile',
     'kiosk.xinitrc',
 ]

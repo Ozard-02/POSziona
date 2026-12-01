@@ -92,7 +92,8 @@ posziona/
 │   └── alpine/                   # Alpine tills (docs/alpine-kiosk.md)
 │       ├── setup-posziona.sh     # per-machine setup: server|kiosk|server+kiosk, hotspot, printer bridge
 │       ├── posziona.init / posziona-server.sh       # headless server service
-│       ├── posziona-printer.init / posziona-printer-bridge  # socat raw printer bridge (:9100)
+│       ├── posziona-printer.init / posziona-printer-bridge  # self-healing socat bridge (:9100)
+│       ├── posziona-printer-test  # local ESC/POS test ticket (no server)
 │       ├── kiosk.profile / kiosk.xinitrc            # tty1 autologin + fullscreen client window
 │       └── hostapd.conf / dnsmasq.conf / wpa_supplicant.conf / interfaces-*  # hotspot + join templates
 ├── tests/                        # 345 tests, prune-hard: one behavior per test (see PLAN.md Phase R)

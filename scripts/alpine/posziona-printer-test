@@ -1,0 +1,49 @@
+#!/bin/sh
+# Print a small ESC/POS test ticket on THIS till's printer.
+# Usage: posziona-printer-test [device] [baud]
+# With no arguments the device/baud come from /etc/conf.d/posziona-printer
+# (auto-detected device when empty). No server involved.
+set -u
+
+[ -r /etc/conf.d/posziona-printer ] && . /etc/conf.d/posziona-printer
+
+DEV="${1:-${PRINTER_DEVICE:-}}"
+BAUD="${2:-${PRINTER_BAUD:-9600}}"
+
+if [ -z "$DEV" ]; then
+    for candidate in /dev/usb/lp* /dev/ttyUSB* /dev/ttyACM*; do
+        [ -e "$candidate" ] || continue
+        DEV="$candidate"
+        break
+    done
+fi
+if [ -z "$DEV" ]; then
+    echo "No printer device found (/dev/usb/lp*, /dev/ttyUSB*, /dev/ttyACM*)." >&2
+    echo "Check the cable and 'dmesg | tail' / 'lsusb'." >&2
+    exit 1
+fi
+
+case "$DEV" in
+    /dev/tty*)
+        stty -F "$DEV" "$BAUD" raw -echo 2>/dev/null || true
+        ;;
+esac
+
+{
+    printf '\033@'
+    printf 'Posziona - prova stampa\n'
+    printf 'Cassa: %s\n' "$(hostname)"
+    printf 'Device: %s @ %s\n' "$DEV" "$BAUD"
+    printf '\n'
+    printf '\033d\004'
+    printf '\035V\001'
+} > "$DEV"
+status=$?
+
+if [ "$status" = 0 ]; then
+    echo "Test ticket sent to $DEV at $BAUD baud."
+    echo "If the paper shows garbage, try another baud: --printer-baud 19200"
+else
+    echo "Failed to write to $DEV (permissions or unplugged printer)." >&2
+fi
+exit "$status"

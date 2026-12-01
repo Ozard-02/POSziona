@@ -3,33 +3,61 @@
 # The POS server sends ESC/POS bytes here when a sale is printed at this
 # station; the device and baud come from /etc/conf.d/posziona-printer.
 # Installed by scripts/alpine/setup-posziona.sh.
+#
+# Self-healing: if no printer is plugged in yet (or the device disappears)
+# the bridge keeps scanning every 5 s, so turning the printer on after the
+# till boots is enough — no service restart needed.
 set -u
 
 [ -r /etc/conf.d/posziona-printer ] && . /etc/conf.d/posziona-printer
 
 PORT="${PRINTER_PORT:-9100}"
-DEV="${PRINTER_DEVICE:-}"
 BAUD="${PRINTER_BAUD:-9600}"
+SOCAT_PID=
+STOP=0
 
-if [ -z "$DEV" ]; then
+find_device() {
     for candidate in /dev/usb/lp* /dev/ttyUSB* /dev/ttyACM*; do
         [ -e "$candidate" ] || continue
-        DEV="$candidate"
-        break
+        printf '%s\n' "$candidate"
+        return 0
     done
-fi
-if [ -z "$DEV" ]; then
-    echo "posziona-printer: no printer device found" >&2
-    exit 1
-fi
+    return 1
+}
 
-echo "posziona-printer: $DEV -> TCP :$PORT (baud $BAUD)"
-case "$DEV" in
-    /dev/tty*)
-        exec socat "TCP-LISTEN:$PORT,fork,reuseaddr" \
-            "$DEV",raw,echo=0,b"$BAUD"
-        ;;
-    *)
-        exec socat "TCP-LISTEN:$PORT,fork,reuseaddr" "$DEV"
-        ;;
-esac
+stop_child() {
+    STOP=1
+    if [ -n "$SOCAT_PID" ]; then
+        kill "$SOCAT_PID" 2>/dev/null || true
+    fi
+}
+trap stop_child TERM INT
+
+while [ "$STOP" = 0 ]; do
+    DEV="${PRINTER_DEVICE:-}"
+    if [ -z "$DEV" ]; then
+        DEV=$(find_device) || DEV=
+    fi
+    if [ -z "$DEV" ]; then
+        echo "posziona-printer: no printer device yet; retrying in 5 s" >&2
+        sleep 5
+        continue
+    fi
+    echo "posziona-printer: $DEV -> TCP :$PORT (baud $BAUD)"
+    case "$DEV" in
+        /dev/tty*)
+            socat "TCP-LISTEN:$PORT,fork,reuseaddr" \
+                "$DEV",raw,echo=0,b"$BAUD" &
+            ;;
+        *)
+            socat "TCP-LISTEN:$PORT,fork,reuseaddr" "$DEV" &
+            ;;
+    esac
+    SOCAT_PID=$!
+    wait "$SOCAT_PID" || true
+    SOCAT_PID=
+    if [ "$STOP" = 0 ]; then
+        echo "posziona-printer: bridge exited; rescanning in 5 s" >&2
+        sleep 5
+    fi
+done

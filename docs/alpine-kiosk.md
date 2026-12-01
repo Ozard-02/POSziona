@@ -123,6 +123,7 @@ session, writes the hotspot/join configuration, and runs `lbu commit -d`
 on diskless systems. Reboot afterwards.
 
 Useful flags: `--printer-device /dev/ttyUSB0`, `--printer-baud 19200`,
+`--test-print` (send a test ticket to the local printer right away),
 `--gui qt` (Qt WebEngine instead of WebKitGTK), `--no-wifi` (Ethernet
 kiosk), `--no-hotspot`, `--dry-run`, `--print-packages`.
 
@@ -149,13 +150,23 @@ kiosk), `--no-hotspot`, `--dry-run`, `--print-packages`.
   server is needed.
 - Receipt width is the server setting: Admin → Printer → columns `32`
   for 58 mm paper (default in this setup) or `42` for 80 mm.
-- Test: on each till, Admin → Settings → "Test print" prints on THAT
-  till's printer.
+- Test without the server: `posziona-printer-test` prints a small
+  ticket directly on this till's device (uses `/etc/conf.d/posziona-printer`;
+  pass a device/baud to override: `posziona-printer-test /dev/ttyUSB0 19200`).
+  From the UI, on each till, Admin → Settings → "Test print" prints on
+  THAT till's printer.
 - Garbage characters mean the wrong baud: re-run the setup with
-  `--printer-baud 19200` (or 38400/115200) and reboot.
+  `--printer-baud 19200` (or 38400/115200), or try
+  `posziona-printer-test /dev/ttyUSB0 19200` first.
 - "No printer device" in `/var/log/posziona-printer.log`: check the
-  cable, the printer's USB mode (some need ESC/POS mode enabled), and
-  `ls /dev/ttyUSB* /dev/usb/lp*`.
+  cable, `dmesg | tail` (the kernel prints the adapter name, e.g.
+  `ch341-uart converter now attached to ttyUSB0`), `lsusb`, and
+  `ls -l /dev/ttyUSB* /dev/usb/lp*`. The CH340/PL2303/FTDI drivers are
+  in the Alpine kernel; the bridge keeps rescanning every 5 s, so
+  plugging the printer in after boot is fine.
+- Xorg input needs udev on Alpine: the kiosk setup installs `eudev` and
+  runs the official `setup-devd udev`. If the keyboard/mouse do not work
+  in the window, check `rc-update show | grep udev` and reboot.
 
 ## 7. Operations
 
