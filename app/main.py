@@ -10,6 +10,7 @@ Startup modes (selectable at startup):
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -545,6 +546,93 @@ def _gui_missing_message(exc, server_url):
           flush=True)
 
 
+_STATION_RE = re.compile(r'[a-z0-9][a-z0-9_-]{0,31}')
+
+
+def _kiosk_mode():
+    """True when --kiosk was passed (fullscreen, frameless window)."""
+    return os.environ.get('POSZIONA_KIOSK') == '1'
+
+
+def _station_from_env():
+    """This till's station id from --station (validated, '' when absent)."""
+    station = (os.environ.get('POSZIONA_STATION') or '').strip().lower()
+    return station if _STATION_RE.fullmatch(station) else ''
+
+
+def _with_station(url, station):
+    """Append ?station=<id> to a POS URL (keeps existing query params)."""
+    if not station:
+        return url
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+    parts = urlsplit(url)
+    query = dict(parse_qsl(parts.query))
+    query['station'] = station
+    return urlunsplit(parts._replace(query=urlencode(query)))
+
+
+def _window_options(kiosk):
+    """pywebview create_window options for normal vs kiosk installs."""
+    return {
+        'width': 1200,
+        'height': 800,
+        'fullscreen': kiosk,
+        'frameless': kiosk,
+        'resizable': not kiosk,
+    }
+
+
+def _kiosk_wait_html(station=''):
+    """Friendly 'connecting' page shown while the server is unreachable.
+
+    No JavaScript: a Python thread swaps the window URL as soon as the
+    server answers (window.load_url), so the kiosk never shows a browser
+    error page to the operator.
+    """
+    station_line = (f"<p class='station'>Cassa: {station}</p>"
+                    if station else '')
+    return (
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        "<title>Posziona</title><style>"
+        "html,body{height:100%;margin:0;background:#14181b;color:#f2f2f2;"
+        "font-family:system-ui,-apple-system,sans-serif;display:flex;"
+        "align-items:center;justify-content:center;text-align:center}"
+        ".box{max-width:680px;padding:32px}"
+        "h1{font-size:34px;margin:0 0 16px;font-weight:600}"
+        "p{font-size:19px;line-height:1.5;color:#c9d1d9;margin:10px 0}"
+        ".dot{display:inline-block;width:16px;height:16px;border-radius:50%;"
+        "background:#4ade80;margin-right:12px;vertical-align:middle;"
+        "animation:pulse 1.2s ease-in-out infinite}"
+        "@keyframes pulse{0%,100%{opacity:.2}50%{opacity:1}}"
+        ".station{color:#8b949e;font-size:15px;margin-top:28px}"
+        "</style></head><body><div class='box'>"
+        "<h1><span class='dot'></span>Connessione al server…</h1>"
+        "<p>Questa cassa si collega da sola. Attendi qualche secondo.</p>"
+        "<p>Connecting to the server — this till reconnects automatically.</p>"
+        + station_line +
+        "</div></body></html>"
+    )
+
+
+def _wait_until_reachable(server_url, window, station='',
+                          poll_seconds=2.0, stop=None):
+    """Poll the server, then load the POS in `window`. Returns True if loaded.
+
+    Runs in pywebview's start(func=...) thread: the window is already up
+    showing the wait page, so navigation happens on the GUI thread's loop.
+    """
+    stop = stop or (lambda: _shutdown_requested.is_set())
+    while not stop():
+        if _server_reachable(server_url, timeout=1):
+            try:
+                window.load_url(_with_station(server_url, station))
+                return True
+            except Exception:
+                return False
+        time.sleep(poll_seconds)
+    return False
+
+
 def _qt_backend_available():
     """True when pywebview's Qt backend has its Python glue installed."""
     import importlib.util
@@ -557,8 +645,12 @@ def _qt_backend_available():
     return False
 
 
-def _start_window(view):
+def _start_window(view, on_ready=None):
     """Run the window event loop, retrying once on the Qt backend (G2).
+
+    `on_ready` (kiosk mode) runs in a background thread once the GUI loop
+    is up — used to swap the wait page for the POS URL when the server
+    comes back.
 
     Some distros ship a broken GTK/WebKit2GTK but a working Qt (or the
     other way around); pywebview picks its backend at start(). When the
@@ -593,7 +685,10 @@ def _start_window(view):
                 # default, True, wipes them on exit): the 24 h login,
                 # the active party and the recent-servers list must
                 # survive closing the window.
-                view.start(debug=False, private_mode=False)
+                start_kwargs = dict(debug=False, private_mode=False)
+                if on_ready is not None:
+                    start_kwargs['func'] = on_ready
+                view.start(**start_kwargs)
                 return True, None
             except Exception as exc:
                 last_exc = exc
@@ -971,17 +1066,25 @@ def run_client_only(server_url=None):
                 'with a working window, or pass --allow-browser.')
         sys.exit(1)
 
+    kiosk = _kiosk_mode()
+    station = _station_from_env()
+    target_url = _with_station(server_url, station)
+
     global _active_view
-    view.create_window(
-        title='Posziona',
-        url=server_url,
-        width=1200,
-        height=800,
-        fullscreen=False,
-        resizable=True,
-    )
+    on_ready = None
+    if kiosk and not _server_reachable(server_url, timeout=2):
+        # Kiosk boot: show a friendly wait page and let Python swap in
+        # the POS as soon as the server answers (no browser error page).
+        print("  Server not reachable yet — showing the wait page.")
+        window = view.create_window(
+            title='Posziona', html=_kiosk_wait_html(station),
+            **_window_options(kiosk))
+        on_ready = lambda: _wait_until_reachable(server_url, window, station)
+    else:
+        window = view.create_window(
+            title='Posziona', url=target_url, **_window_options(kiosk))
     _active_view = view
-    ok, exc = _start_window(view)
+    ok, exc = _start_window(view, on_ready=on_ready)
     if not ok:
         # No usable GUI backend (missing GTK/Qt system libs, no display...).
         # A client window is the whole point of this mode, so exit with a
@@ -1045,11 +1148,8 @@ def run_server_and_client():
     global _active_view
     view.create_window(
         title='Posziona',
-        url=f'http://{HOST}:{PORT}/',
-        width=1200,
-        height=800,
-        fullscreen=False,  # Set to True for production kiosk mode
-        resizable=True,
+        url=_with_station(f'http://{HOST}:{PORT}/', _station_from_env()),
+        **_window_options(_kiosk_mode()),
     )
     _active_view = view
 
@@ -1124,6 +1224,9 @@ Options:
   --mode {all|server|client}   Startup mode (default: all)
   --server-url URL             Server URL for client mode
                                (e.g., http://192.168.1.10:5000/)
+  --kiosk                      Fullscreen frameless window (kiosk tills)
+  --station NAME               This till's id (e.g. cassa-2): print jobs
+                               go to the printer bridge on this machine
   --gui-check                  Diagnose whether the desktop window can
                                open on this machine, then exit
 """,
@@ -1137,6 +1240,15 @@ Options:
         help='Server URL for client mode (e.g., http://192.168.1.10:5000/)'
     )
     parser.add_argument(
+        '--kiosk', action='store_true',
+        help='Fullscreen frameless window for kiosk installs'
+    )
+    parser.add_argument(
+        '--station',
+        help="This till's station id (e.g. cassa-2): print jobs go to "
+             'the printer bridge on this machine'
+    )
+    parser.add_argument(
         '--gui-check', action='store_true',
         help='Diagnose whether the desktop window can open, then exit'
     )
@@ -1148,6 +1260,15 @@ Options:
     args = parser.parse_args(argv)
     if args.allow_browser:
         os.environ['POSZIONA_ALLOW_BROWSER'] = '1'
+    if args.kiosk:
+        os.environ['POSZIONA_KIOSK'] = '1'
+    if args.station is not None:
+        station = args.station.strip().lower()
+        if not _STATION_RE.fullmatch(station):
+            parser.error(
+                f"invalid --station {args.station!r}: use 1-32 chars "
+                'a-z, 0-9, dash or underscore')
+        os.environ['POSZIONA_STATION'] = station
     if args.gui_check:
         # Doctor mode: report and exit (0 = window can open, 1 = browser
         # fallback). Kept inside parse_args so both entry points (source

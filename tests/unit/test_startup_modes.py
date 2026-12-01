@@ -2,6 +2,7 @@
 Startup-sequence audit (Phase 7f): mode prompt, no silent servers, identity.
 """
 import builtins
+import os
 
 import pytest
 
@@ -145,3 +146,113 @@ def test_port_busy_fails_without_beacon_or_scheduler(monkeypatch, capsys):
     assert main_mod._server_failed.is_set()
     assert not main_mod._server_serving.is_set()
     assert f'port {port} is already in use' in capsys.readouterr().out
+
+
+# ============================================================
+# Kiosk tills (docs/alpine-kiosk.md): --kiosk + --station
+# ============================================================
+def test_parse_args_kiosk_and_station_set_env(monkeypatch):
+    for var in ('POSZIONA_KIOSK', 'POSZIONA_STATION'):
+        monkeypatch.delenv(var, raising=False)
+    mode, url = main_mod.parse_args(
+        ['--mode', 'client', '--kiosk', '--station', 'Cassa-2'])
+    assert mode == 'client'
+    assert url is None
+    assert os.environ['POSZIONA_KIOSK'] == '1'
+    assert os.environ['POSZIONA_STATION'] == 'cassa-2'
+    assert main_mod._kiosk_mode() is True
+    assert main_mod._station_from_env() == 'cassa-2'
+
+
+def test_parse_args_rejects_bad_station():
+    with pytest.raises(SystemExit) as exc_info:
+        main_mod.parse_args(['--station', 'bad name'])
+    assert exc_info.value.code == 2
+
+
+def test_with_station_keeps_existing_query():
+    assert main_mod._with_station('http://x:5000/', 'cassa-2') == \
+        'http://x:5000/?station=cassa-2'
+    assert main_mod._with_station('http://x:5000/?mode=local', 'cassa-2') == \
+        'http://x:5000/?mode=local&station=cassa-2'
+    assert main_mod._with_station('http://x:5000/', '') == 'http://x:5000/'
+
+
+def test_window_options_normal_vs_kiosk():
+    normal = main_mod._window_options(False)
+    assert normal['fullscreen'] is False and normal['resizable'] is True
+    kiosk = main_mod._window_options(True)
+    assert kiosk['fullscreen'] is True
+    assert kiosk['frameless'] is True
+    assert kiosk['resizable'] is False
+
+
+def test_wait_until_reachable_loads_the_station_url(monkeypatch):
+    """The wait thread swaps the wait page for the POS when the server is up."""
+    loaded = []
+
+    class Window:
+        def load_url(self, url):
+            loaded.append(url)
+
+    polls = {'n': 0}
+
+    def reachable(url, timeout=1):
+        polls['n'] += 1
+        return polls['n'] >= 2
+
+    monkeypatch.setattr(main_mod, '_server_reachable', reachable)
+    monkeypatch.setattr(main_mod.time, 'sleep', lambda s: None)
+
+    assert main_mod._wait_until_reachable(
+        'http://10.42.0.1:5000/', Window(), 'cassa-2') is True
+    assert loaded == ['http://10.42.0.1:5000/?station=cassa-2']
+
+
+class _FakeView:
+    def __init__(self):
+        self.window_kwargs = None
+        self.start_kwargs = None
+
+    def create_window(self, **kw):
+        self.window_kwargs = kw
+        return object()
+
+    def start(self, **kw):
+        self.start_kwargs = kw
+
+
+def test_kiosk_client_opens_wait_page_then_pos(monkeypatch):
+    """Kiosk boot with the server down: friendly wait page + retry thread."""
+    fake = _FakeView()
+    monkeypatch.setattr(main_mod, '_get_webview', lambda: fake)
+    monkeypatch.setattr(main_mod, '_server_reachable', lambda *a, **k: False)
+    monkeypatch.setattr(main_mod, '_qt_backend_available', lambda: False)
+    monkeypatch.setenv('POSZIONA_KIOSK', '1')
+    monkeypatch.setenv('POSZIONA_STATION', 'cassa-2')
+
+    main_mod.run_client_only(server_url='http://10.42.0.1:5000/')
+
+    kw = fake.window_kwargs
+    assert kw['fullscreen'] is True and kw['frameless'] is True
+    assert kw['resizable'] is False
+    assert 'html' in kw and 'Connessione al server' in kw['html']
+    assert 'cassa-2' in kw['html']
+    assert callable(fake.start_kwargs['func'])
+
+
+def test_kiosk_client_with_server_up_loads_directly(monkeypatch):
+    """Server already reachable at boot: no wait page, station in the URL."""
+    fake = _FakeView()
+    monkeypatch.setattr(main_mod, '_get_webview', lambda: fake)
+    monkeypatch.setattr(main_mod, '_server_reachable', lambda *a, **k: True)
+    monkeypatch.setattr(main_mod, '_qt_backend_available', lambda: False)
+    monkeypatch.setenv('POSZIONA_KIOSK', '1')
+    monkeypatch.setenv('POSZIONA_STATION', 'cassa-2')
+
+    main_mod.run_client_only(server_url='http://10.42.0.1:5000/')
+
+    kw = fake.window_kwargs
+    assert 'html' not in kw
+    assert kw['url'] == 'http://10.42.0.1:5000/?station=cassa-2'
+    assert 'func' not in fake.start_kwargs
