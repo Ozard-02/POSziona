@@ -1,0 +1,4 @@
+# POSziona kiosk Wi-Fi — installed by setup-posziona.sh.
+# Association is handled by wpa_supplicant; this stanza only asks DHCP.
+auto @WIFI_IFACE@
+iface @WIFI_IFACE@ inet dhcp

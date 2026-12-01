@@ -61,6 +61,7 @@ posziona/
 │   │       └── js/
 │   │           ├── app.js            # fetchJSON, formatCurrency, escapeHtml, auth check, toasts, banner
 │   │           │                   # + active-party helpers (get/set/switch, cart cleared on switch)
+│   │           │                   # + station id (?station=) for per-till printing
 │   │           ├── pos.js            # Sections/products/cart/checkout (idempotency key), SSE sync, Shift+L / Shift+Click
 │   │           │                   # + cart restored from the session on load
 │   │           │                   # + party switcher (uses active party, header shows it)
@@ -81,13 +82,20 @@ posziona/
 │   │   ├── discovery.py          # LAN UDP beacon (server) + discover() (client) + default
 │   │   │                         # TCP /24 fallback scan (POSZIONA_NO_TCP_SCAN=1 opts out);
 │   │   │                         # opt-out POSZIONA_NO_BEACON
-│   │   └── logger.py             # Rotating logs → app/logs/pos.log (5MB × 4); frozen → DATA_DIR/logs
+│   │   └── logger.py             # Rotating logs → app/logs/pos.log (5MB × 4); frozen → DATA_DIR/logs;
+│                             # POSZIONA_LOG_DIR overrides (non-root service installs)
 │   ├── logs/                     # Runtime logs (pos.log; .gitkeep tracked)
 │   └── data/                     # Runtime data (gitignored): parties/*.db, templates.db, backups/
 ├── scripts/
 │   ├── run_pos.py                # Launcher (path bootstrap + parse_args from app.main)
-│   └── entry_point.py            # PyInstaller entry point (frozen path handling + parse_args)
-├── tests/                        # 311 tests, prune-hard: one behavior per test (see PLAN.md Phase R)
+│   ├── entry_point.py            # PyInstaller entry point (frozen path handling + parse_args)
+│   └── alpine/                   # Alpine tills (docs/alpine-kiosk.md)
+│       ├── setup-posziona.sh     # per-machine setup: server|kiosk|server+kiosk, hotspot, printer bridge
+│       ├── posziona.init / posziona-server.sh       # headless server service
+│       ├── posziona-printer.init / posziona-printer-bridge  # socat raw printer bridge (:9100)
+│       ├── kiosk.profile / kiosk.xinitrc            # tty1 autologin + fullscreen client window
+│       └── hostapd.conf / dnsmasq.conf / wpa_supplicant.conf / interfaces-*  # hotspot + join templates
+├── tests/                        # 345 tests, prune-hard: one behavior per test (see PLAN.md Phase R)
 │   ├── conftest.py               # app/client/clean_db fixtures (fresh test_party.db, wipe templates
 │   │                             # + settings/session caches — module caches must not leak across tests)
 │   ├── unit/test_frozen_config.py  # frozen DATA_DIR default + POSZIONA_DATA_DIR override
@@ -95,7 +103,9 @@ posziona/
 │   ├── unit/test_events.py         # SSE liveness: yield outside lock, idle heartbeat freshness
 │   ├── unit/test_discovery.py      # UDP beacon round-trip, menu pick, TCP /24 fallback scan, opt-outs
 │   ├── unit/test_admin_settings_ui.py  # settings scope grouping, no dead knobs, i18n keys
-│   ├── unit/test_printer.py        # ESC/POS bytes vs fake device file, API end-to-end, admin-only detect
+│   ├── unit/test_printer.py        # ESC/POS bytes vs fake device file, API end-to-end, admin-only detect,
+│   │                               # per-station printing to the requesting kiosk's bridge
+│   ├── unit/test_alpine_setup.py   # Alpine shell syntax, template placeholders (Docker smoke opt-in)
 │   ├── unit/test_startup_modes.py  # mode prompt, no silent servers, login identity
 │   ├── unit/test_login_template.py # login shell markers, node --check inline JS
 │   ├── integration/test_party_selection.py  # sale+login land in selected party DB only
@@ -110,6 +120,8 @@ posziona/
 │                                 # tendered validation, snapshot robustness)
 ├── docs/
 │   ├── requirements.md           # Feature requirements + MVP scope + unicenta lessons
+│   ├── connection.md             # LAN topologies, remote recipes, 2-device checklist
+│   ├── alpine-kiosk.md           # Alpine tills: RAM/sys install, hotspot, per-till printers, operator card
 │   └── ui.md                     # UI contract: tokens, shells, responsive targets, verification
 ├── .github/                      # CI builds
 ├── AppImageBuilder.yml

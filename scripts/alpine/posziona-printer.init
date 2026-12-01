@@ -1,0 +1,11 @@
+#!/sbin/openrc-run
+# Raw TCP -> thermal printer bridge for this till (port 9100).
+# The POS server sends ESC/POS bytes here for sales made at this station.
+name="posziona-printer"
+description="Raw TCP bridge to this till's thermal printer (port 9100)"
+
+command="/usr/local/bin/posziona-printer-bridge"
+command_background="true"
+pidfile="/run/posziona-printer.pid"
+output_log="/var/log/posziona-printer.log"
+error_log="/var/log/posziona-printer.log"

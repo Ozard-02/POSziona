@@ -1,0 +1,6 @@
+# POSziona hotspot network — installed by setup-posziona.sh.
+# The server owns 10.42.0.1; the tills get addresses from dnsmasq.
+auto @WIFI_IFACE@
+iface @WIFI_IFACE@ inet static
+    address 10.42.0.1
+    netmask 255.255.255.0

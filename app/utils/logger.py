@@ -8,7 +8,10 @@ from .config import BASE_DIR, DATA_DIR, FROZEN
 
 # In frozen builds BASE_DIR is a temp extraction dir wiped on exit,
 # so logs go next to the other persistent runtime data.
-LOG_DIR = os.path.join(DATA_DIR if FROZEN else BASE_DIR, 'logs')
+# POSZIONA_LOG_DIR overrides the location (service installs run as a
+# non-root user and cannot write inside the app directory).
+LOG_DIR = (os.environ.get('POSZIONA_LOG_DIR')
+           or os.path.join(DATA_DIR if FROZEN else BASE_DIR, 'logs'))
 os.makedirs(LOG_DIR, exist_ok=True)
 
 LOG_FILE = os.path.join(LOG_DIR, 'pos.log')

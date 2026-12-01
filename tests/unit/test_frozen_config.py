@@ -82,3 +82,20 @@ def test_secret_key_never_overwrites_a_concurrent_first_boot(monkeypatch, tmp_pa
 
     assert config.get_secret_key() == 'winner-key'
     assert path.read_text().strip() == 'winner-key'
+
+
+def test_log_dir_env_override(tmp_path):
+    """Service installs (non-root) point the logs at a writable dir."""
+    import subprocess
+    import sys as _sys
+
+    target = tmp_path / 'posziona-logs'
+    env = dict(os.environ, POSZIONA_LOG_DIR=str(target))
+    out = subprocess.run(
+        [_sys.executable, '-c',
+         'import app.utils.logger as l; print(l.LOG_DIR)'],
+        env=env, capture_output=True, text=True, timeout=60, check=True,
+        cwd=os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__)))))
+    assert out.stdout.strip() == str(target)
+    assert target.is_dir()

@@ -1,0 +1,15 @@
+#!/sbin/openrc-run
+# POSziona server (headless) — installed by scripts/alpine/setup-posziona.sh.
+name="posziona"
+description="Posziona POS server"
+
+command="/usr/local/bin/posziona-server"
+command_background="true"
+pidfile="/run/posziona.pid"
+output_log="/var/log/posziona.log"
+error_log="/var/log/posziona.log"
+
+depend() {
+    need localmount
+    after net
+}

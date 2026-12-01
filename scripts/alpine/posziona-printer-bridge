@@ -1,0 +1,35 @@
+#!/bin/sh
+# Raw TCP -> thermal printer bridge for one till (port 9100 by default).
+# The POS server sends ESC/POS bytes here when a sale is printed at this
+# station; the device and baud come from /etc/conf.d/posziona-printer.
+# Installed by scripts/alpine/setup-posziona.sh.
+set -u
+
+[ -r /etc/conf.d/posziona-printer ] && . /etc/conf.d/posziona-printer
+
+PORT="${PRINTER_PORT:-9100}"
+DEV="${PRINTER_DEVICE:-}"
+BAUD="${PRINTER_BAUD:-9600}"
+
+if [ -z "$DEV" ]; then
+    for candidate in /dev/usb/lp* /dev/ttyUSB* /dev/ttyACM*; do
+        [ -e "$candidate" ] || continue
+        DEV="$candidate"
+        break
+    done
+fi
+if [ -z "$DEV" ]; then
+    echo "posziona-printer: no printer device found" >&2
+    exit 1
+fi
+
+echo "posziona-printer: $DEV -> TCP :$PORT (baud $BAUD)"
+case "$DEV" in
+    /dev/tty*)
+        exec socat "TCP-LISTEN:$PORT,fork,reuseaddr" \
+            "$DEV",raw,echo=0,b"$BAUD"
+        ;;
+    *)
+        exec socat "TCP-LISTEN:$PORT,fork,reuseaddr" "$DEV"
+        ;;
+esac
