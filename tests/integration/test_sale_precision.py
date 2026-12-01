@@ -81,7 +81,7 @@ def test_cash_count_rejects_nan(clean_db, client):
 def test_print_refuses_an_absurd_receipt(clean_db, monkeypatch):
     """A broken client must not push megabytes at a thermal printer."""
     import app.services.printer_service as ps
-    monkeypatch.setattr(ps, 'resolve_device',
+    monkeypatch.setattr(ps, 'print_config',
                         lambda db: ('/tmp/unused-printer', 9600, 42, True))
     with pytest.raises(ValueError) as exc:
         print_text(clean_db, 'x' * (MAX_RECEIPT_CHARS + 1))

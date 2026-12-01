@@ -246,13 +246,14 @@ document.addEventListener('DOMContentLoaded', function() {
         printNowBtn.addEventListener('click', function() {
             const content = printReceiptContent.textContent;
             const path = (AppState.settings && AppState.settings.printer_path) || '';
-            if (!path) {
+            const station = (typeof getStation === 'function') ? getStation() : '';
+            if (!path && !station) {
                 browserPrintText(content);
                 return;
             }
             fetchJSON(`${API_BASE}/printer/print?db=${db}`, {
                 method: 'POST',
-                body: JSON.stringify({text: content})
+                body: JSON.stringify({text: content, station: station})
             }).catch(function(e) {
                 showError(t('printer_failed') + ': ' + (e.message || e));
                 browserPrintText(content);

@@ -247,3 +247,100 @@ def test_com_needs_pyserial(tmp_path, monkeypatch):
         prn._open_device('COM3', 9600)
     assert 'pyserial' in str(e.value)
     assert not (tmp_path / 'COM3').exists()
+
+
+# ============================================================
+# Per-station printing (one printer per till, docs/alpine-kiosk.md)
+# ============================================================
+def _fake_bridge():
+    """TCP listener standing in for a kiosk's local print bridge."""
+    import socket as sock_mod
+
+    received = []
+    srv = sock_mod.socket(sock_mod.AF_INET, sock_mod.SOCK_STREAM)
+    srv.setsockopt(sock_mod.SOL_SOCKET, sock_mod.SO_REUSEADDR, 1)
+    srv.bind(('127.0.0.1', 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+
+    def _serve():
+        conn, _ = srv.accept()
+        with conn:
+            while True:
+                chunk = conn.recv(4096)
+                if not chunk:
+                    break
+                received.append(chunk)
+
+    t = threading.Thread(target=_serve, daemon=True)
+    t.start()
+    return srv, port, received, t
+
+
+def test_station_target_uses_the_peer_address():
+    """The target is built from the TCP peer, never from client input."""
+    assert prn.station_target('127.0.0.1') == (
+        f'socket:127.0.0.1:{prn.STATION_BRIDGE_PORT}')
+    assert prn.station_target('10.42.0.12') == (
+        f'socket:10.42.0.12:{prn.STATION_BRIDGE_PORT}')
+    with pytest.raises(ValueError):
+        prn.station_target('not-an-ip')
+    with pytest.raises(ValueError):
+        prn.station_target(None)
+
+
+def test_station_print_reaches_the_requesting_kiosk(monkeypatch, client, clean_db):
+    """A station print lands on the bridge on the kiosk's own IP.
+
+    clean_db has no printer_path: the server's own printer being
+    unconfigured must not block per-station printing.
+    """
+    srv, port, received, t = _fake_bridge()
+    monkeypatch.setattr(prn, 'STATION_BRIDGE_PORT', port)
+    _login(client, clean_db)
+    try:
+        r = client.post(f'/api/printer/print?db={clean_db}',
+                        json={'text': 'TOTALE EUR 3', 'station': 'cassa-2'})
+        assert r.status_code == 200, r.get_json()
+        assert r.get_json()['device'] == f'socket:127.0.0.1:{port}'
+    finally:
+        srv.close()
+        t.join(timeout=5)
+
+    data = b''.join(received)
+    assert data.startswith(b'\x1b@')
+    assert b'TOTALE EUR 3' in data
+
+
+def test_station_test_print_goes_to_that_kiosk(monkeypatch, client, clean_db):
+    """The admin 'test print' button prints on the kiosk it runs from."""
+    srv, port, received, t = _fake_bridge()
+    monkeypatch.setattr(prn, 'STATION_BRIDGE_PORT', port)
+    _login(client, clean_db)
+    try:
+        r = client.post(f'/api/printer/test?db={clean_db}',
+                        json={'station': 'cassa-2'})
+        assert r.status_code == 200, r.get_json()
+    finally:
+        srv.close()
+        t.join(timeout=5)
+
+    assert b'prova stampa' in b''.join(received)
+
+
+def test_station_name_is_validated(client, clean_db):
+    _login(client, clean_db)
+    for bad in ('bad name', '..', 'a' * 33, 'cassa!', ' '):
+        r = client.post(f'/api/printer/print?db={clean_db}',
+                        json={'text': 'x', 'station': bad})
+        assert r.status_code == 400, bad
+
+
+def test_station_bridge_down_is_a_clear_500(monkeypatch, client, clean_db):
+    """A kiosk whose bridge is down gets an actionable error, not a hang."""
+    monkeypatch.setattr(prn, 'STATION_BRIDGE_PORT', 1)  # closed port
+    _login(client, clean_db)
+    r = client.post(f'/api/printer/print?db={clean_db}',
+                    json={'text': 'x', 'station': 'cassa-2'})
+    assert r.status_code == 500
+    assert 'Cannot reach printer' in r.get_json()['error']

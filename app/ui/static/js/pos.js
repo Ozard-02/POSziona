@@ -90,10 +90,11 @@ document.addEventListener('DOMContentLoaded', function() {
     // --- Thermal printer: fire-and-forget after the receipt shows ---
     function tryThermalPrint(text) {
         var path = (AppState.settings && AppState.settings.printer_path) || '';
-        if (!path || !text) return;
+        var station = (typeof getStation === 'function') ? getStation() : '';
+        if ((!path && !station) || !text) return;
         fetchJSON(`${API_BASE}/printer/print?db=${db}`, {
             method: 'POST',
-            body: JSON.stringify({text: text})
+            body: JSON.stringify({text: text, station: station})
         }).catch(function(e) {
             showError(t('printer_failed') + ': ' + (e.message || e));
         });
@@ -1112,13 +1113,14 @@ document.addEventListener('DOMContentLoaded', function() {
             const receiptContent = document.getElementById('receipt-content').textContent;
             if (!receiptContent) return;
             var path = (AppState.settings && AppState.settings.printer_path) || '';
-            if (!path) {
+            var station = (typeof getStation === 'function') ? getStation() : '';
+            if (!path && !station) {
                 browserPrint(receiptContent);
                 return;
             }
             fetchJSON(`${API_BASE}/printer/print?db=${db}`, {
                 method: 'POST',
-                body: JSON.stringify({text: receiptContent})
+                body: JSON.stringify({text: receiptContent, station: station})
             }).catch(function(e) {
                 showError(t('printer_failed') + ': ' + (e.message || e));
                 browserPrint(receiptContent);

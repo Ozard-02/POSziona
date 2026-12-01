@@ -38,6 +38,11 @@ DEFAULT_COLS = 42
 DEFAULT_BAUD = 9600
 VALID_BAUDS = (1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200)
 
+# Per-station printing (one printer per till): the kiosk runs a raw
+# TCP->device bridge on this port and the server sends the ESC/POS bytes
+# to the bridge on the IP the request came from (see docs/alpine-kiosk.md).
+STATION_BRIDGE_PORT = 9100
+
 # Upper bound for one print job (see print_text): a receipt plus a few
 # kitchen slips is well under this.
 MAX_RECEIPT_CHARS = 8000
@@ -118,19 +123,17 @@ def _setting_int(settings, key, default):
         return default
 
 
-def resolve_device(db_name):
-    """Return (path, baud, cols, cut) from party settings.
+def print_config(db_name):
+    """Return (raw_path, baud, cols, cut) from party settings.
 
-    printer_path ''/missing = printing disabled (browser fallback).
-    'auto' probes /dev/usb/lp* then /dev/ttyUSB*.
+    Does NOT resolve '' (disabled) or 'auto' (probe): per-station prints
+    need cols/baud even when the server's own printer_path is empty.
     Raises ValueError on bad configuration.
     """
     settings = get_effective_settings(db_name)
     # Tolerate quote-paste ('auto' typed as ''auto'' etc.): paths never
     # legitimately start/end with quotes.
     raw_path = (settings.get('printer_path') or '').strip().strip('\'"').strip()
-    if not raw_path:
-        raise ValueError('No printer configured (printer_path is empty)')
     baud = _setting_int(settings, 'printer_baud', DEFAULT_BAUD)
     if baud not in VALID_BAUDS:
         raise ValueError(f'Unsupported baud rate: {baud}')
@@ -138,22 +141,54 @@ def resolve_device(db_name):
     if not 16 <= cols <= 64:
         raise ValueError(f'Bad printer_cols: {cols}')
     cut = str(settings.get('printer_cut', '1')) == '1'
+    return raw_path, baud, cols, cut
 
+
+def _resolve_path(raw_path, baud):
+    """Resolve '' (printing disabled) or 'auto' (probe) to a device path."""
+    if not raw_path:
+        raise ValueError('No printer configured (printer_path is empty)')
     if raw_path == 'auto':
         import sys
         if sys.platform == 'win32':
             coms = list_windows_com_ports()
             if coms:
-                return 'serial:' + coms[0], baud, cols, cut
+                return 'serial:' + coms[0]
             raise ValueError(
                 'No COM printers found; USB queues need win32:<name> '
                 '(see printer/status for installed queues)')
         for pattern in ('/dev/usb/lp*', '/dev/ttyUSB*', '/dev/ttyACM*', '/dev/ttyS*'):
             candidates = sorted(glob.glob(pattern))
             if candidates:
-                return candidates[0], baud, cols, cut
+                return candidates[0]
         raise ValueError('No printer found (probed /dev/usb/lp*, /dev/ttyUSB*, /dev/ttyACM*, /dev/ttyS*)')
-    return raw_path, baud, cols, cut
+    return raw_path
+
+
+def resolve_device(db_name):
+    """Return (path, baud, cols, cut) from party settings.
+
+    printer_path ''/missing = printing disabled (browser fallback).
+    'auto' probes /dev/usb/lp* then /dev/ttyUSB*.
+    Raises ValueError on bad configuration.
+    """
+    raw_path, baud, cols, cut = print_config(db_name)
+    return _resolve_path(raw_path, baud), baud, cols, cut
+
+
+def station_target(remote_addr):
+    """Raw-print bridge address for the kiosk that sent this request.
+
+    The address is the TCP peer (request.remote_addr), never client
+    input: a kiosk can only print on the bridge running on its own
+    machine. Raises ValueError when the peer is not an IP.
+    """
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address(str(remote_addr or '').strip())
+    except ValueError:
+        raise ValueError('Cannot determine the requesting kiosk address')
+    return f'socket:{ip}:{STATION_BRIDGE_PORT}'
 
 
 def _open_serial(path, baud):
@@ -467,13 +502,18 @@ def _open_device(path, baud):
         raise RuntimeError(f'Cannot open {path}: {e.strerror or e}{hint}')
 
 
-def print_text(db_name, text, cut=None):
+def print_text(db_name, text, cut=None, path_override=None):
     """Print preformatted receipt text on the configured printer.
+
+    `path_override` targets a specific transport (per-station printing:
+    'socket:<kiosk-ip>:9100') while baud/cols/cut still come from the
+    shared settings. Without it the configured printer_path is used.
 
     Returns {'printed': True, 'device': path}. Raises ValueError on bad
     configuration, RuntimeError when the device fails.
     """
-    path, baud, cols, cfg_cut = resolve_device(db_name)
+    raw_path, baud, cols, cfg_cut = print_config(db_name)
+    path = path_override if path_override is not None else _resolve_path(raw_path, baud)
     if cut is None:
         cut = cfg_cut
     text = str(text)

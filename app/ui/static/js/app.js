@@ -67,6 +67,28 @@ function _storeSet(key, value) {
     try { window.localStorage.setItem(key, value); } catch (e) {}
 }
 
+// --- This till's station id (kiosk installs open the POS with
+// --- ?station=cassa-2). Print jobs carry it, and the server sends the
+// --- ESC/POS bytes to the print bridge on THIS machine, so each till
+// --- prints on its own printer (see docs/alpine-kiosk.md).
+var STATION_KEY = 'posStation';
+var STATION_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+
+function captureStation() {
+    try {
+        var raw = new URLSearchParams(window.location.search).get('station') || '';
+        var station = raw.trim().toLowerCase();
+        if (STATION_RE.test(station)) _storeSet(STATION_KEY, station);
+    } catch (e) {}
+}
+
+function getStation() {
+    var v = _storeGet(STATION_KEY) || '';
+    return STATION_RE.test(v) ? v : '';
+}
+
+captureStation();
+
 function getActiveDb() {
     var v = _storeGet(ACTIVE_DB_KEY);
     // Mirror of backend validate_db_name: no separators, no traversal.

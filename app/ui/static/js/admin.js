@@ -1444,7 +1444,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
     document.getElementById('test-print-btn').addEventListener('click', async function() {
         try {
-            const r = await fetchJSON(`${API_BASE}/printer/test?db=${db}`, {method: 'POST'});
+            const station = (typeof getStation === 'function') ? getStation() : '';
+            const r = await fetchJSON(`${API_BASE}/printer/test?db=${db}`, {
+                method: 'POST',
+                body: JSON.stringify({station: station})
+            });
             showSuccess(t('test_print_ok') + ' (' + r.device + ')');
         } catch (err) {
             showError(t('printer_failed') + ': ' + (err.message || err));
